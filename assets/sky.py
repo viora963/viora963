@@ -17,11 +17,10 @@ def load(name, opsz, wght):
 
 
 DISPLAY = load("SitkaVF-Italic.ttf", 27.5, 400)
-ITALIC = load("SitkaVF-Italic.ttf", 14, 400)
 ROMAN = load("SitkaVF.ttf", 14, 400)
 
 
-BOXES = []  # areas that hold words or project stars, kept clear of background stars
+BOXES = []  # areas that hold words or named stars, kept clear of background stars
 
 
 def text(font, s, x, y, size, fill, anchor="start"):
@@ -50,26 +49,28 @@ THEMES = {
 # name, x, y, radius, label side, label dx, label dy; both arms are listed from the top down to security
 WIDE = dict(
     w=1200, h=560, pole=(840, -420), rings=range(520, 1300, 130), spokes=range(20, 165, 12),
-    name=(60, 232, 176), lines=[(68, 304), (68, 340)], size=26, label=25, arm=27,
-    apps=[("OCP Intervention", 590, 92, 9, "end"), ("CodeShare", 640, 196, 7, "end"),
-          ("NOVA Browser", 716, 284, 7, "end"), ("RoomBook", 756, 380, 7, "end")],
-    c=[("libft", 1062, 118, 7, "start"), ("ft_printf", 966, 268, 7, "start")],
-    security=("Cybersecurity Labs", 842, 480, 13), sec_label=(872, 489, "start"),
-    arm_apps=(628, 60, "start"), arm_c=(1040, 66, "middle"),
-    band=[(130, 520, 420, 120, -26), (560, 330, 380, 110, -26), (1010, 120, 360, 120, -26)], stars=150,
-    planet=(222, 452, 30), traveller=1.0, route=[(222, 452), (400, 512), (640, 510), "Cybersecurity Labs", "ft_printf", "libft",
-           (1010, 26), (850, 60), (715, 104), "OCP Intervention", "CodeShare", "NOVA Browser", "RoomBook", "Cybersecurity Labs", (960, 680)])
+    name=(60, 232, 176), lines=[(68, 304), (68, 340)], size=26, label=31,
+    apps=[("Cloud", 590, 92, 9, "end"), ("DevOps", 640, 196, 7, "end"),
+          ("CI/CD", 716, 284, 7, "end"), ("AI", 756, 380, 7, "end")],
+    c=[("Linux", 1062, 118, 7, "start"), ("Networks", 966, 268, 7, "start")],
+    security=("Cybersecurity", 842, 480, 13), sec_label=(872, 489, "start"),
+    band=[(130, 520, 420, 120, -26), (560, 330, 380, 110, -26), (1010, 120, 360, 120, -26)], stars=150, small=25,
+    words=[("Open source", 92, 66), ("Web", 768, 140), ("Backend", 846, 214), ("Data", 812, 312), ("Identity", 1046, 376), ("Automation", 440, 436)],
+    meteors=[(420, 40, 6), (1130, 180, 11), (330, 330, 17)],
+    planet=(222, 452, 30), traveller=1.0, route=[(222, 452), (400, 512), (640, 510), "Cybersecurity", "Networks", "Linux",
+           (1010, 26), (850, 60), (715, 104), "Cloud", "DevOps", "CI/CD", "AI", "Cybersecurity", (960, 680)])
 TALL = dict(
     w=640, h=890, pole=(330, -420), rings=range(560, 1500, 130), spokes=range(50, 135, 10),
-    name=(38, 170, 158), lines=[(44, 226), (44, 264)], size=29, label=30, arm=32,
-    apps=[("OCP Intervention", 62, 390, 11, "start"), ("CodeShare", 104, 486, 9, "start"),
-          ("NOVA Browser", 176, 572, 9, "start"), ("RoomBook", 218, 664, 9, "end")],
-    c=[("libft", 560, 420, 9, "end"), ("ft_printf", 474, 572, 9, "start")],
-    security=("Cybersecurity Labs", 320, 768, 15), sec_label=(320, 852, "middle"),
-    arm_apps=(40, 344, "start"), arm_c=(606, 366, "end"),
-    band=[(90, 760, 330, 110, -38), (320, 520, 330, 110, -38), (560, 260, 300, 110, -38)], stars=130,
-    planet=(92, 800, 25), traveller=1.15, route=[(92, 800), (196, 748), "Cybersecurity Labs", "ft_printf", "libft",
-           (610, 330), (440, 306), (200, 300), (50, 318), "OCP Intervention", "CodeShare", "NOVA Browser", "RoomBook", "Cybersecurity Labs", (440, 990)])
+    name=(38, 170, 158), lines=[(44, 226), (44, 264)], size=29, label=33,
+    apps=[("Cloud", 62, 390, 11, "start"), ("DevOps", 104, 486, 9, "start"),
+          ("CI/CD", 176, 572, 9, "start"), ("AI", 218, 664, 9, "end")],
+    c=[("Linux", 560, 420, 9, "end"), ("Networks", 436, 584, 9, "start")],
+    security=("Cybersecurity", 320, 768, 15), sec_label=(320, 852, "middle"),
+    band=[(90, 760, 330, 110, -38), (320, 520, 330, 110, -38), (560, 260, 300, 110, -38)], stars=130, small=27,
+    words=[("Open source", 236, 338), ("Web", 312, 412), ("Backend", 312, 500), ("Data", 338, 640), ("Identity", 492, 690), ("Automation", 448, 772)],
+    meteors=[(560, 60, 6), (330, 330, 11), (610, 640, 17)],
+    planet=(92, 800, 25), traveller=1.15, route=[(92, 800), (196, 748), "Cybersecurity", "Networks", "Linux",
+           (610, 330), (440, 306), (200, 300), (50, 318), "Cloud", "DevOps", "CI/CD", "AI", "Cybersecurity", (440, 990)])
 
 
 TRAIL = [(110, 2, .45), (70, 3.5, .4), (35, 5, .5)]  # length in thousandths of the route, width, opacity
@@ -110,12 +111,13 @@ def journey(points):
     return d, [x / lengths[-1] for x in lengths]
 
 
-def planet(x, y, r):
+def planet(x, y, r, moon):
     BOXES.append((x - r * 2.2, y - r * 1.5, x + r * 2.2, y + r * 1.5))
     ring = f'cx="{x}" cy="{y}" rx="{r*1.95:.1f}" ry="{r*.55:.1f}" fill="none" stroke="url(#ring)" stroke-width="{r*.24:.1f}"'
-    return (f'<g transform="rotate(-20 {x} {y})"><circle cx="{x}" cy="{y}" r="{r*2.6:.0f}" fill="url(#apps)" opacity=".35"/><ellipse {ring}/>'
+    return (f'<g transform="rotate(-20 {x} {y})"><circle cx="{x}" cy="{y}" r="{r*2.6:.0f}" fill="url(#apps)" opacity=".35"/><g class="o2"><circle class="o" r="{r*.2:.1f}" fill="{moon}"/></g><ellipse {ring}/>'
             f'<circle cx="{x}" cy="{y}" r="{r}" fill="url(#planet)"/>'
-            f'<path d="M{x - r*1.95:.1f} {y}A{r*1.95:.1f} {r*.55:.1f} 0 0 0 {x + r*1.95:.1f} {y}" fill="none" stroke="url(#ring)" stroke-width="{r*.24:.1f}"/></g>')
+            f'<path d="M{x - r*1.95:.1f} {y}A{r*1.95:.1f} {r*.55:.1f} 0 0 0 {x + r*1.95:.1f} {y}" fill="none" stroke="url(#ring)" stroke-width="{r*.24:.1f}"/>'
+            f'<g class="o1"><circle class="o" r="{r*.2:.1f}" fill="{moon}"/></g></g>')
 
 
 def astronaut(scale):
@@ -123,7 +125,7 @@ def astronaut(scale):
     limb = lambda d, w: f'<path d="{d}" stroke="{edge}" stroke-width="{w + 3}"/><path d="{d}" stroke="{suit}" stroke-width="{w}"/>'
     return (f'<g transform="scale({scale})"><g class="f"><rect x="-15" y="-8" width="30" height="27" rx="7" fill="{shade}" stroke="{edge}" stroke-width="1.5"/>'
             f'<g fill="none" stroke-linecap="round" stroke-linejoin="round">{limb("M-5 18L-9 29L-6 38", 8)}{limb("M6 18L13 27L20 31", 8)}'
-            f'{limb("M9 0L20 -7L25 -18", 7)}{limb("M-9 0L-19 5L-25 1", 7)}</g>'
+            f'<g class="h" style="transform-origin:9px 0px">{limb("M9 0L20 -7L25 -18", 7)}</g>{limb("M-9 0L-19 5L-25 1", 7)}</g>'
             f'<rect x="-11" y="-7" width="22" height="28" rx="9" fill="{suit}" stroke="{edge}" stroke-width="1.5"/>'
             f'<rect x="-6" y="4" width="12" height="7" rx="2" fill="{shade}"/><circle cx="-2.5" cy="7.5" r="1.6" fill="#c08cff"/><circle cx="2.5" cy="7.5" r="1.6" fill="#6cc0ff"/>'
             f'<circle cy="-18" r="14" fill="{suit}" stroke="{edge}" stroke-width="1.5"/><rect x="-9" y="-25" width="20" height="14" rx="7" fill="url(#visor)" stroke="{edge}"/>'
@@ -140,7 +142,10 @@ def draw(L, t):
     for stop, part in zip(L["route"], along):
         arrive.setdefault(stop, []).append(part * TRAVEL)
     end = TRAVEL / LOOP * 100
-    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="Viora. A constellation of seven projects shaped like a V">',
+    qx, qy, qr = L["planet"]
+    # the moon passes in front of the planet on the first half of its orbit, behind it on the second
+    orbit = f"M{qx - qr*2.5:.1f} {qy}A{qr*2.5:.1f} {qr*.95:.1f} 0 0 0 {qx + qr*2.5:.1f} {qy}A{qr*2.5:.1f} {qr*.95:.1f} 0 0 0 {qx - qr*2.5:.1f} {qy}"
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="Viora. A constellation shaped like a V: Cloud, DevOps, CI/CD, AI, Linux and Networks, meeting at Cybersecurity, with Web, Backend, Data, Identity, Automation and Open source around it">',
          f'<style>.l{{fill:none;stroke-width:2;stroke-dasharray:1;animation:d 1s linear backwards}}'
          f'.p{{animation:p {LOOP}s ease-out infinite}}.k{{animation:k 4s ease-in-out infinite alternate}}.f{{animation:f 7s ease-in-out infinite alternate}}'
          f'.a{{offset-path:path("{route}");offset-rotate:0deg;offset-distance:9%;animation:a {LOOP}s linear infinite}}'
@@ -150,17 +155,28 @@ def draw(L, t):
          f'@keyframes a{{0%{{offset-distance:0%;opacity:0}}3%{{opacity:1}}{end}%{{offset-distance:100%;opacity:1}}{end + .1}%,100%{{offset-distance:100%;opacity:0}}}}'
          + "".join(f'.t{n}{{animation-name:t{n}}}@keyframes t{n}{{0%{{stroke-dashoffset:{n};opacity:{o}}}{end}%{{stroke-dashoffset:{n - 1000};opacity:{o}}}{end + .1}%,100%{{opacity:0}}}}'
                    for n, _, o in TRAIL) +
-         '@media (prefers-reduced-motion:reduce){.l,.p,.k,.f,.a,.t{animation:none}}</style>',
+         '.n{animation:n 16s ease-in-out infinite alternate}@keyframes n{from{transform:translate(-45px,18px)}to{transform:translate(45px,-18px)}}'
+         '.w{animation:w 5s ease-in-out infinite alternate}@keyframes w{from{transform:translateY(-5px);opacity:.72}to{transform:translateY(5px);opacity:1}}'
+         '.h{animation:h .7s ease-in-out infinite alternate}@keyframes h{from{transform:rotate(-14deg)}to{transform:rotate(24deg)}}'
+         f'.m{{opacity:0;animation:m {LOOP}s linear infinite}}@keyframes m{{0%{{transform:translate(0,0);opacity:0}}1%{{opacity:1}}5%{{transform:translate(-190px,95px);opacity:0}}100%{{transform:translate(-190px,95px);opacity:0}}}}'
+         '.r{fill:none;opacity:0;stroke-width:1.6;animation:r 5s ease-out infinite}@keyframes r{0%{transform:scale(.3);opacity:.8}70%,100%{transform:scale(1);opacity:0}}'
+         f'.e{{fill:none;opacity:0;stroke-width:4;stroke-linecap:round;stroke-dasharray:30 2000;animation:e 3.2s ease-in {TRAVEL}s infinite}}'
+         '@keyframes e{0%{stroke-dashoffset:30;opacity:0}10%,90%{opacity:.95}100%{stroke-dashoffset:-970;opacity:0}}'
+         f'.o{{offset-path:path("{orbit}");offset-rotate:0deg;offset-distance:12%;animation:o 6s linear infinite}}@keyframes o{{from{{offset-distance:0%}}to{{offset-distance:100%}}}}'
+         '.o1{animation:o1 6s steps(1) infinite}@keyframes o1{0%{opacity:1}50%,100%{opacity:0}}.o2{opacity:0;animation:o2 6s steps(1) infinite}@keyframes o2{0%{opacity:0}50%,100%{opacity:1}}'
+         '@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>',
          f'<defs><clipPath id="frame"><rect width="{w}" height="{h}" rx="14"/></clipPath>',
-         '<filter id="b" x="-60%" y="-120%" width="220%" height="340%"><feGaussianBlur stdDeviation="55"/></filter>',
+         *(f'<radialGradient id="cloud{i}"><stop stop-color="{c}"/><stop offset=".45" stop-color="{c}" stop-opacity=".55"/>'
+           f'<stop offset="1" stop-color="{c}" stop-opacity="0"/></radialGradient>' for i, (c, _) in enumerate(t["clouds"])),
          *(f'<radialGradient id="{k}"><stop stop-color="{t[k]}"/><stop offset=".35" stop-color="{t[k]}" stop-opacity=".45"/>'
            f'<stop offset="1" stop-color="{t[k]}" stop-opacity="0"/></radialGradient>' for k in ("security", "apps", "c")),
          '<linearGradient id="planet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f28cf0"/><stop offset=".55" stop-color="#6a4be0"/><stop offset="1" stop-color="#4aa8f0"/></linearGradient>'
+         f'<linearGradient id="meteor"><stop stop-color="{t["ink"]}"/><stop offset="1" stop-color="{t["ink"]}" stop-opacity="0"/></linearGradient>'
          '<linearGradient id="ring"><stop stop-color="#5a8cf5"/><stop offset="1" stop-color="#8fe6ff"/></linearGradient>'
          '<linearGradient id="visor" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#16205c"/><stop offset=".6" stop-color="#5a35b5"/><stop offset="1" stop-color="#6cc0ff"/></linearGradient></defs>',
          f'<g clip-path="url(#frame)"><rect width="{w}" height="{h}" fill="{t["sky"]}"/>']
-    for (cx, cy, rx, ry, rot), (color, op) in zip(L["band"], t["clouds"]):
-        o.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" transform="rotate({rot} {cx} {cy})" fill="{color}" opacity="{op}" filter="url(#b)"/>')
+    for i, ((cx, cy, rx, ry, rot), (color, op)) in enumerate(zip(L["band"], t["clouds"])):
+        o.append(f'<g class="n" style="animation-delay:-{i * 5}s"><ellipse cx="{cx}" cy="{cy}" rx="{rx * 1.35:.0f}" ry="{ry * 2.1:.0f}" transform="rotate({rot} {cx} {cy})" fill="url(#cloud{i})" opacity="{min(1, op * 1.5):.2f}"/></g>')
     o.append(f'<g fill="none" stroke="{t["grid"]}" stroke-width="1.2">')
     o += [f'<circle cx="{px}" cy="{py}" r="{r}"/>' for r in L["rings"]]
     for a in L["spokes"]:
@@ -182,12 +198,20 @@ def draw(L, t):
             o.append(star(x, y, r, key, t, arrive[name]))
             dx = 30 if side == "start" else -30
             o.append(text(ROMAN, name, x + dx, y + L["label"] * .32, L["label"], t["ink"], side))
+    for names in (L["apps"], L["c"]):
+        way = "L".join(f"{x} {y}" for x, y in [*(p[1:3] for p in names), sec[1:3]])
+        o.append(f'<path class="e" pathLength="1000" stroke="{t["security"]}" d="M{way}"/>')
+    for i in range(2):
+        o.append(f'<circle class="r" style="animation-delay:{i * 2.5}s;transform-origin:{sec[1]}px {sec[2]}px" cx="{sec[1]}" cy="{sec[2]}" r="{sec[3] * 7.5:.0f}" stroke="{t["security"]}"/>')
+    for i, (word, x, y) in enumerate(L["words"]):
+        o.append(f'<g class="w" style="animation-delay:-{i * 1.7:.1f}s"><circle cx="{x - 14}" cy="{y - L["small"] * .32:.1f}" r="3.2" fill="{t["dust"]}"/>'
+                 f'{text(ROMAN, word, x, y, L["small"], t["soft"])}</g>')
+    for x, y, at in L["meteors"]:
+        o.append(f'<path class="m" style="animation-delay:{at}s" d="M{x} {y}l84 -42" stroke="url(#meteor)" stroke-width="2.6" stroke-linecap="round"/>')
     o.append(star(sec[1], sec[2], sec[3], "security", t, arrive[sec[0]], big=True))
-    o.append(planet(*L["planet"]))
+    o.append(planet(*L["planet"], t["ink"]))
     lx, ly, anchor = L["sec_label"]
     o.append(text(ROMAN, sec[0], lx + (24 if anchor == "start" else 0), ly, L["label"] * 1.12, t["ink"], anchor))
-    o.append(text(ITALIC, "Applications", *L["arm_apps"][:2], L["arm"], t["apps"], L["arm_apps"][2]))
-    o.append(text(ITALIC, "C, from 1337", *L["arm_c"][:2], L["arm"], t["soft"], L["arm_c"][2]))
     o.append(text(DISPLAY, "Viora", *L["name"], t["ink"]))
     for (x, y), s in zip(L["lines"], ["Computer engineering student.", "Free to explore everything."]):
         o.append(text(ROMAN, s, x, y, L["size"], t["soft"]))
