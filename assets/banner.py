@@ -15,7 +15,11 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image
 
 FONTS, OUT = Path("C:/Windows/Fonts"), Path(__file__).parent
+LOOP, TRAVEL = 12, 6.6  # seconds: the whole story, and the light's trip from the laptop past every planet
 INK, SOFT, SKY, STAR = "#f4f6ff", "#b9c6ee", "#060919", "#c08cff"
+
+
+TAIL = [(120, 2, .45), (70, 3.4, .5), (32, 5, .75)]  # the tail of the light: length, width, opacity
 
 
 # ---------- words, as outlines so that they look the same everywhere ----------
@@ -180,19 +184,38 @@ def extras(name, r):
 ACCENT = {"Cloud": "#8fcbff", "DevOps": "#5fe0c0", "CI/CD": "#ff9a50", "AI": "#e070ff", "Linux": "#e8eefc", "Networks": "#4fc8ff"}
 
 
-def planet(L, name, x, y, texture, i):
+def burst(at, r, color):
+    return "".join(f'<circle class="bst" style="animation-delay:{at + d:.2f}s" r="{r}" stroke="{color}"/>' for d in (0, .22))
+
+
+def journey(L):
+    """The light's route, and the second at which it reaches each stop."""
+    stops = [p[1:] for p in L["planets"]]
+    stops.insert(len(stops) // 2, L["star"])
+    ax, ay, k = L["astronaut"]
+    route = [(round(ax + 120 * k), round(ay - 25 * k)), *(stops[::-1] if L["reverse"] else stops)]
+    d, far = f"M{route[0][0]} {route[0][1]}", [0]
+    for a, b in zip(route, route[1:]):
+        m = (a[0] + b[0]) / 2
+        d += f"C{m:.0f} {a[1]} {m:.0f} {b[1]} {b[0]} {b[1]}"
+        curve = [((1-u)**3*a[0] + 3*(1-u)**2*u*m + 3*(1-u)*u*u*m + u**3*b[0], (1-u)**3*a[1] + 3*(1-u)**2*u*a[1] + 3*(1-u)*u*u*b[1] + u**3*b[1]) for u in (n / 40 for n in range(41))]
+        far.append(far[-1] + sum(math.dist(p, q) for p, q in zip(curve, curve[1:])))
+    return d, {stop: f / far[-1] * TRAVEL for stop, f in zip(route, far)}
+
+
+def planet(L, name, x, y, texture, i, at):
     r, size = L["planet_r"], L["size"]
     side = 1 if x < L["star"][0] else -1  # the sunlight comes from the star
     color, back, front = ACCENT[name], *extras(name, r)
-    return (f'<g transform="translate({x} {y})"><g class="g" style="animation-delay:-{i * 1.3:.1f}s"><circle r="{r*2.3:.0f}" fill="url(#h{i})"/>{back}'
+    return (f'<g transform="translate({x} {y})"><g class="g" style="animation-delay:-{i * 1.3:.1f}s">{burst(at, r, color)}<g class="pop" style="animation-delay:{at:.2f}s"><circle r="{r*2.3:.0f}" fill="url(#h{i})"/>{back}'
             f'<g transform="scale({r})"><g clip-path="url(#ball)"><circle r="1" fill="{color}"/>'
             f'<g class="v" style="animation-duration:{14 + i * 2}s"><image href="{texture}" x="-1" y="-1" width="4" height="2" preserveAspectRatio="none"/>'
             f'<image href="{texture}" x="3" y="-1" width="4" height="2" preserveAspectRatio="none"/></g>'
             f'<circle cx="{side * .75}" cy="-.45" r="3" fill="url(#night)"/></g><circle r="1" fill="none" stroke="{color}" stroke-width=".06" opacity=".7"/></g>'
-            f'{front}{label(name, r + size * 1.45, size)}</g></g>')
+            f'{front}</g>{label(name, r + size * 1.45, size)}</g></g>')
 
 
-def sun(L, texture):
+def sun(L, texture, at):
     x, y, r = *L["star"], L["star_r"]
     rays = lambda n, a, b: "M" + "L".join(f"{math.cos(k*math.pi/n)*(b if k%2 else a):.1f} {math.sin(k*math.pi/n)*(b if k%2 else a):.1f}" for k in range(2 * n)) + "Z"
     hexagon = lambda q: "M" + "L".join(f"{math.cos(math.radians(a))*q:.1f} {math.sin(math.radians(a))*q:.1f}" for a in range(30, 390, 60)) + "Z"
@@ -202,14 +225,14 @@ def sun(L, texture):
     for i, a in enumerate((-38, 205, 140)):  # attacks that burn out on the shield
         hits += (f'<g transform="rotate({a})"><path class="i" style="animation-delay:{i*4}s" d="M{r*1.62:.0f} 0h22" stroke="url(#fire)" stroke-width="4" stroke-linecap="round"/>'
                  f'<path class="j" style="animation-delay:{i*4}s" d="M{r*1.3:.1f} {-r*.62:.1f}A{r*1.45:.1f} {r*1.45:.1f} 0 0 1 {r*1.3:.1f} {r*.62:.1f}" fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round"/></g>')
-    return (f'<g transform="translate({x} {y})"><circle class="x" r="{r*4.2:.0f}" fill="url(#corona)"/>'
+    return (f'<g transform="translate({x} {y})"><circle class="fl" style="animation-delay:{at:.2f}s" r="{r*4.6:.0f}" fill="url(#corona)"/>{burst(at, r*1.3, "#fff")}<circle class="x" r="{r*4.2:.0f}" fill="url(#corona)"/>'
             f'<path class="c" style="animation-duration:60s" d="{rays(12, r*1.05, r*1.75)}" fill="{STAR}" opacity=".28"/>'
             f'<path class="c" style="animation-duration:44s;animation-direction:reverse" d="{rays(9, r, r*1.5)}" fill="#ffd6ff" opacity=".3"/>'
             + "".join(f'<circle class="r" style="animation-delay:{d}s" r="{r*2.6:.0f}"/>' for d in (0, 3)) +
             f'<path class="y" d="{hexagon(r*1.45)}" fill="none" stroke="#e6ccff" stroke-width="1.8"/>'
-            f'<g transform="scale({r})"><g clip-path="url(#ball)"><circle r="1" fill="#a45cff"/><g class="v" style="animation-duration:22s"><image href="{texture}" x="-1" y="-1" width="4" height="2" preserveAspectRatio="none"/><image href="{texture}" x="3" y="-1" width="4" height="2" preserveAspectRatio="none"/></g><circle r="1" fill="url(#limb)"/></g></g>'
+            f'<g class="pop" style="animation-delay:{at:.2f}s"><g transform="scale({r})"><g clip-path="url(#ball)"><circle r="1" fill="#a45cff"/><g class="v" style="animation-duration:22s"><image href="{texture}" x="-1" y="-1" width="4" height="2" preserveAspectRatio="none"/><image href="{texture}" x="3" y="-1" width="4" height="2" preserveAspectRatio="none"/></g><circle r="1" fill="url(#limb)"/></g></g>'
             f'<path d="{shield}" fill="#1a0b45" fill-opacity=".82" stroke="#fff" stroke-width="{2.6*k:.1f}" stroke-linejoin="round"/>'
-            f'<path d="M0 {-9*k:.1f}a{6*k:.1f} {6*k:.1f} 0 0 1 {3*k:.1f} {11.2*k:.1f}L{5*k:.1f} {13*k:.1f}H{-5*k:.1f}L{-3*k:.1f} {2.2*k:.1f}A{6*k:.1f} {6*k:.1f} 0 0 1 0 {-9*k:.1f}Z" fill="#fff"/>'
+            f'<path d="M0 {-9*k:.1f}a{6*k:.1f} {6*k:.1f} 0 0 1 {3*k:.1f} {11.2*k:.1f}L{5*k:.1f} {13*k:.1f}H{-5*k:.1f}L{-3*k:.1f} {2.2*k:.1f}A{6*k:.1f} {6*k:.1f} 0 0 1 0 {-9*k:.1f}Z" fill="#fff"/></g>'
             f'{hits}{label("Cybersecurity", r + L["size"] * 1.65, L["size"] * 1.1)}</g>')
 
 
@@ -221,7 +244,9 @@ def astronaut(x, y, scale):
                    f'<circle cx="{end[0]}" cy="{end[1]}" r="{w*.6:.1f}" fill="#8f7bea" stroke="{edge}" stroke-width="2.500"/>'))
     code = "".join(f'<path class="y" style="animation-delay:-{i*.7}s" d="M{99+dx} {-36+i*9-dx*.25:.1f}l{n} {-n*.25:.1f}" stroke="{c}" stroke-width="3" stroke-linecap="round"/>'
                    for i, (dx, n, c) in enumerate(((0, 20, "#8fe6ff"), (6, 26, "#c08cff"), (6, 16, "#5fe0c0"), (0, 30, "#ffb45e"))))
-    return (f'<g transform="translate({x} {y}) scale({scale})"><g class="f"><circle cx="110" cy="-20" r="85" fill="url(#screen)"/>'
+    return (f'<g transform="translate({x} {y}) scale({scale})"><g class="f"><g class="sp">'
+            + "".join(f'<circle class="pf" style="animation-delay:-{i * .5}s" cx="{-40 + i * 7}" cy="50" r="7" fill="#bfe0ff"/>' for i in range(3)) +
+            f'<circle cx="110" cy="-20" r="85" fill="url(#screen)"/>'
             f'<rect x="-52" y="-38" width="46" height="84" rx="14" fill="#a9b4e2" stroke="{edge}" stroke-width="2.500"/><path d="M-44 -14h18M-44 0h18" stroke="{edge}" stroke-width="2.500" stroke-linecap="round"/><circle class="y" cx="-35" cy="22" r="4" fill="#ff6b8a"/>'
             f'<g fill="none" stroke-linecap="round" stroke-linejoin="round">{limb("M-10 40L16 76L-12 104", 24, (-13, 108), True)}{limb("M14 40L50 58L50 96", 24, (50, 100), True)}'
             f'<g class="w" style="transform-origin:-22px -20px">{limb("M-22 -20L-54 -38L-62 -76", 20, (-63, -80))}</g></g>'
@@ -233,12 +258,14 @@ def astronaut(x, y, scale):
             f'<g transform="translate(18 -73) rotate(-12)"><circle class="q" style="offset-path:path(\'M-19 0A19 8 0 0 0 19 0A19 8 0 0 0 -19 0\');animation-duration:9s" r="2.600" fill="#8fe6ff"/></g>'
             f'<path d="M-12 -84Q-8 -94 4 -94" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".85"/>'
             f'<path d="M58 26L98 12L148 -2L112 16Z" fill="#7d88bd" stroke="{edge}" stroke-width="2.500" stroke-linejoin="round"/><path d="M92 -48L142 -61L148 -2L98 12Z" fill="#0c1236" stroke="#aab6e8" stroke-width="3" stroke-linejoin="round"/>{code}'
-            f'<g fill="none" stroke-linecap="round" stroke-linejoin="round" class="k">{limb("M20 -18L38 14L72 14", 20, (76, 14))}</g></g></g>')
+            f'<g fill="none" stroke-linecap="round" stroke-linejoin="round" class="k">{limb("M20 -18L38 14L72 14", 20, (76, 14))}</g></g></g></g>')
 
 
 def draw(L, textures):
     w, h, rnd = L["w"], L["h"], random.Random(42)
     name = outline(DISPLAY, "Viora", *L["name"])
+    way, reach = journey(L)
+    done = TRAVEL / LOOP * 100
     nx, ny, ns = L["name"]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="Viora. A waving astronaut with a laptop, next to a row of small planets: AI, Cloud, DevOps, Cybersecurity, CI/CD, Linux and Networks">',
          f'<style>.b{{paint-order:stroke;stroke:{SKY};stroke-opacity:.6;stroke-width:5;stroke-linejoin:round}}.g{{animation:g 4s ease-in-out infinite alternate}}@keyframes g{{from{{transform:translateY(-4px)}}to{{transform:translateY(4px)}}}}',
@@ -252,7 +279,20 @@ def draw(L, textures):
          f'.r{{fill:none;stroke:{STAR};stroke-width:1.6;opacity:0;animation:r 6s ease-out infinite}}@keyframes r{{0%{{transform:scale(.4);opacity:.8}}80%,100%{{transform:scale(1);opacity:0}}}}'
          '.i{opacity:0;animation:i 12s ease-in infinite}@keyframes i{0%{transform:translateX(70px);opacity:0}2%{opacity:1}8%{transform:translateX(0);opacity:1}8.5%,100%{transform:translateX(0);opacity:0}}'
          '.j{opacity:0;animation:j 12s ease-out infinite}@keyframes j{0%,7.9%{opacity:0}8.3%{opacity:1}14%,100%{opacity:0}}'
-         '.e{animation:e 6s ease-in-out infinite}@keyframes e{from{stroke-dashoffset:50}to{stroke-dashoffset:-1000}}'
+         f'.pop{{animation:pop {LOOP}s ease-out infinite}}@keyframes pop{{0%,9%{{transform:scale(1)}}1.5%{{transform:scale(1.26)}}4%{{transform:scale(.95)}}6%{{transform:scale(1.06)}}}}'
+         f'.bst{{fill:none;stroke-width:2.5;opacity:0;animation:bst {LOOP}s ease-out infinite}}@keyframes bst{{0%{{transform:scale(.8);opacity:1}}9%,100%{{transform:scale(2.5);opacity:0}}}}'
+         f'.fl{{opacity:0;animation:fl {LOOP}s ease-out infinite}}@keyframes fl{{0%{{transform:scale(.6);opacity:0}}1.5%{{transform:scale(1.15);opacity:1}}14%,100%{{transform:scale(1.3);opacity:0}}}}'
+         f'.go{{offset-rotate:0deg;opacity:0;animation:go {LOOP}s linear infinite}}@keyframes go{{0%{{offset-distance:0%;opacity:1}}{done}%{{offset-distance:100%;opacity:1}}{done + 1}%,100%{{offset-distance:100%;opacity:0}}}}'
+         f'.tr{{fill:none;stroke:#bfe6ff;stroke-linecap:round;animation:{LOOP}s linear infinite}}'
+         + "".join(f'@keyframes t{n}{{0%{{stroke-dashoffset:{n}}}{done + n / 1000 * done}%,100%{{stroke-dashoffset:-1000}}}}' for n, _, _ in TAIL) +
+         f'.wire{{fill:none;stroke:{STAR};stroke-width:2.2;stroke-linecap:round;stroke-dasharray:1000 3000;opacity:0;animation:wire {LOOP}s linear infinite}}@keyframes wire{{0%{{stroke-dashoffset:1000;opacity:.8}}{done}%,72%{{stroke-dashoffset:0;opacity:.8}}84%,100%{{stroke-dashoffset:0;opacity:0}}}}'
+         f'.rk{{offset-distance:0%;animation:rk 18s ease-in-out 4s infinite}}@keyframes rk{{0%{{offset-distance:0%}}45%,100%{{offset-distance:100%}}}}'
+         '.fire{animation:fire .16s linear infinite alternate;transform-origin:-11px 0}@keyframes fire{from{transform:scaleX(.6)}to{transform:scaleX(1.15)}}'
+         f'.sp{{transform-origin:20px -10px;animation:sp {LOOP}s cubic-bezier(.5,0,.3,1) infinite}}@keyframes sp{{0%,70%{{transform:rotate(0)}}86%,100%{{transform:rotate(360deg)}}}}'
+         '.pf{opacity:0;animation:pf 1.5s ease-out infinite}@keyframes pf{0%{transform:translate(0,0) scale(.4);opacity:.8}100%{transform:translate(-16px,48px) scale(1.7);opacity:0}}'
+         f'.s1{{animation:s1 48s linear infinite}}.s2{{animation:s1 26s linear infinite}}@keyframes s1{{to{{transform:translateX(-{w}px)}}}}'
+         '.ed{fill:none;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:70 430;animation:ed 7s linear infinite}@keyframes ed{to{stroke-dashoffset:-1000}}'
+         '.au{fill:none;stroke:#7fd0ff;animation:au 5s ease-in-out infinite alternate}@keyframes au{from{opacity:.05;stroke-width:4}to{opacity:.2;stroke-width:12}}'
          '.f{animation:f 9s ease-in-out infinite alternate}@keyframes f{from{transform:translate(-8px,10px) rotate(-9deg)}to{transform:translate(12px,-14px) rotate(6deg)}}'
          '.w{animation:w .9s ease-in-out infinite alternate}@keyframes w{from{transform:rotate(-10deg)}to{transform:rotate(16deg)}}'
          '.k{animation:k .35s ease-in-out infinite alternate}@keyframes k{to{transform:translateY(2.5px)}}'
@@ -263,6 +303,9 @@ def draw(L, textures):
          '<radialGradient id="night"><stop offset=".25" stop-color="#02040f" stop-opacity="0"/><stop offset=".62" stop-color="#02040f" stop-opacity=".9"/></radialGradient>'
          '<radialGradient id="limb"><stop offset=".55" stop-color="#5a1fd0" stop-opacity="0"/><stop offset="1" stop-color="#3a0f9a" stop-opacity=".75"/></radialGradient>'
          f'<radialGradient id="corona"><stop stop-color="#f0d6ff" stop-opacity=".95"/><stop offset=".25" stop-color="{STAR}" stop-opacity=".55"/><stop offset=".55" stop-color="#7a3ae0" stop-opacity=".18"/><stop offset="1" stop-color="#7a3ae0" stop-opacity="0"/></radialGradient>'
+         '<radialGradient id="spark"><stop stop-color="#fff"/><stop offset=".3" stop-color="#bfe6ff" stop-opacity=".7"/><stop offset="1" stop-color="#8fd4ff" stop-opacity="0"/></radialGradient>'
+         '<linearGradient id="flame"><stop stop-color="#ff5a6e" stop-opacity="0"/><stop offset=".6" stop-color="#ffb45e"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+         f'<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="{nx}" y1="0" x2="{nx + ns * 2}" y2="0"><stop stop-color="#5ad0ff"/><stop offset=".5" stop-color="#b07cff"/><stop offset="1" stop-color="#ff7ad0"/></linearGradient>'
          '<radialGradient id="screen"><stop stop-color="#8fd4ff" stop-opacity=".5"/><stop offset="1" stop-color="#6a7cff" stop-opacity="0"/></radialGradient>'
          '<linearGradient id="fire"><stop stop-color="#fff"/><stop offset=".3" stop-color="#ff5a6e"/><stop offset="1" stop-color="#ff5a6e" stop-opacity="0"/></linearGradient>'
          '<linearGradient id="meteor"><stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
@@ -271,24 +314,29 @@ def draw(L, textures):
          f'<linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="{nx}" y1="{ny-ns*.7:.0f}" x2="{nx}" y2="{ny}"><stop stop-color="#fff"/><stop offset="1" stop-color="#c9cdff"/></linearGradient>'
          '<linearGradient id="shine"><stop stop-color="#8fd4ff" stop-opacity="0"/><stop offset=".5" stop-color="#b07cff"/><stop offset="1" stop-color="#8fd4ff" stop-opacity="0"/></linearGradient>',
          *(f'<radialGradient id="h{i}"><stop offset=".3" stop-color="{c}" stop-opacity=".45"/><stop offset="1" stop-color="{c}" stop-opacity="0"/></radialGradient>' for i, c in enumerate(ACCENT.values())),
-         f'</defs><g clip-path="url(#frame)"><rect width="{w}" height="{h}" fill="{SKY}"/><image href="{backdrop(L)}" width="{w}" height="{h}"/><g fill="#fff">']
+         f'</defs><g clip-path="url(#frame)"><rect width="{w}" height="{h}" fill="{SKY}"/><image href="{backdrop(L)}" width="{w}" height="{h}"/><circle class="au" cx="{L["horizon"][0]}" cy="{L["horizon"][1]}" r="{L["horizon"][2] + 2}"/>']
+    for layer, count, size in (("s1", 46, 1.5), ("s2", 20, 2.3)):
+        dots = "".join(f"M{x} {y}h0M{x + w} {y}h0" for x, y in ((rnd.randrange(w), rnd.randrange(6, h - 6)) for _ in range(count)))
+        o.append(f'<path class="{layer}" d="{dots}" stroke="#dfe8ff" stroke-width="{size}" stroke-linecap="round" opacity=".75"/>')
+    o.append('<g fill="#fff">')
     for _ in range(16):
         x, y = rnd.uniform(10, w - 10), rnd.uniform(8, h - 50)
         q = rnd.choice([2.5, 3.5, 5])
         if nx - 10 < x < nx + ns * 2.8 and ny - ns < y < L['lines'][1][1] + 12:
             continue
         o.append(f'<path class="y" style="animation-delay:-{rnd.uniform(0, 3.6):.1f}s;animation-duration:{rnd.uniform(1.4, 3.6):.1f}s" d="M{x:.0f} {y-q:.1f}l{q*.22:.1f} {q*.78:.1f}l{q*.78:.1f} {q*.22:.1f}l{-q*.78:.1f} {q*.22:.1f}l{-q*.22:.1f} {q*.78:.1f}l{-q*.22:.1f} {-q*.78:.1f}l{-q*.78:.1f} {-q*.22:.1f}l{q*.78:.1f} {-q*.22:.1f}z"/>')
-    stops = [p[1:] for p in L["planets"]]
-    stops.insert(len(stops) // 2, L["star"])
-    way = f"M{stops[0][0]} {stops[0][1]}" + "".join(f"C{(a[0]+b[0])/2:.0f} {a[1]} {(a[0]+b[0])/2:.0f} {b[1]} {b[0]} {b[1]}" for a, b in zip(stops, stops[1:]))
-    o.append(f'</g><path d="{way}" fill="none" stroke="#a9bcff" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round" opacity=".7"/>'
-             f'<path class="e" pathLength="1000" d="{way}" fill="none" stroke="#dff0ff" stroke-width="2.600" stroke-linecap="round" stroke-dasharray="50 2000"/>')
+    o.append(f'</g><path d="{way}" fill="none" stroke="#a9bcff" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round" opacity=".6"/>'
+             f'<path class="wire" pathLength="1000" d="{way}"/>'
+             + "".join(f'<path class="tr" pathLength="1000" d="{way}" style="stroke-dasharray:{n} 3000;stroke-width:{t};opacity:{p};animation-name:t{n}"/>' for n, t, p in TAIL)
+             + f'<g class="go" style="offset-path:path(\'{way}\')"><circle r="15" fill="url(#spark)"/><circle r="3.400" fill="#fff"/></g>'
+             + f'<g class="rk" style="offset-path:path(\'{L["rocket"]}\')"><path class="fire" d="M-11 -3.500L-30 0L-11 3.500Z" fill="url(#flame)"/><path d="M-6 -5L-14 -10L-11 0L-14 10L-6 5Z" fill="#8f7bea"/>'
+             '<path d="M-11 -5H4Q14 -4 18 0Q14 4 4 5H-11Z" fill="#f4f6ff" stroke="#232c63" stroke-width="1"/><circle cx="5" r="2.500" fill="#4fc8ff" stroke="#232c63"/></g>')
     for i, (x, y) in enumerate(L["meteors"]):
         o.append(f'<path class="m" style="animation-delay:{i*4.6+1:.1f}s" d="M{x} {y}l60 -30" stroke="url(#meteor)" stroke-width="3" stroke-linecap="round"/>')
-    o.append(sun(L, textures["star"]))
+    o.append(sun(L, textures["star"], reach[L["star"]]))
     for i, (body, x, y) in enumerate(L["planets"]):
-        o.append(planet(L, body, x, y, textures[body], list(ACCENT).index(body)))
-    o.append(f'<path d="{name}" fill="url(#ink)"/><g clip-path="url(#viora)"><rect class="l" x="{nx}" y="{ny-ns}" width="{ns*1.1:.0f}" height="{ns*1.3:.0f}" fill="url(#shine)"/></g>')
+        o.append(planet(L, body, x, y, textures[body], list(ACCENT).index(body), reach[(x, y)]))
+    o.append(f'<path d="{name}" fill="url(#ink)"/><g clip-path="url(#viora)"><rect class="l" x="{nx}" y="{ny-ns}" width="{ns*1.1:.0f}" height="{ns*1.3:.0f}" fill="url(#shine)"/></g><path class="ed" pathLength="1000" stroke="url(#edge)" d="{name}"/>')
     for (x, y), s in zip(L["lines"], ("Computer engineering student.", "Free to explore everything.")):
         o.append(f'<path class="b" fill="{SOFT}" d="{outline(ROMAN, s, x, y, L["line"])}"/>')
     o.append(astronaut(*L["astronaut"]))
@@ -296,11 +344,13 @@ def draw(L, textures):
     return "".join(o)
 
 
-WIDE = dict(w=1200, h=270, star=(862, 122), star_r=31, planet_r=21, size=20, line=22,
+WIDE = dict(reverse=False, rocket="M500 310C580 222 760 236 900 238S1150 236 1270 175",
+            w=1200, h=270, star=(862, 122), star_r=31, planet_r=21, size=20, line=22,
             planets=[("AI", 580, 104), ("Cloud", 668, 144), ("DevOps", 760, 100), ("CI/CD", 966, 100), ("Linux", 1050, 144), ("Networks", 1132, 100)],
             name=(44, 132, 122), lines=[(50, 176), (50, 206)], astronaut=(432, 146, .66),
             horizon=(400, 1070, 838), band=(300, 330, 1200, 10), spread=120, meteors=[(560, 40), (1150, 60), (380, 50)])
-SMALL = dict(w=640, h=300, star=(322, 204), star_r=28, planet_r=18, size=19, line=20,
+SMALL = dict(reverse=True, rocket="M290 -40C320 70 340 150 410 136S590 150 690 60",
+             w=640, h=300, star=(322, 204), star_r=28, planet_r=18, size=19, line=20,
              planets=[("AI", 46, 196), ("Cloud", 126, 222), ("DevOps", 212, 192), ("CI/CD", 430, 192), ("Linux", 510, 222), ("Networks", 588, 192)],
              name=(24, 88, 88), lines=[(28, 118), (28, 143)], astronaut=(476, 78, .5),
              horizon=(320, 3000, 600), band=(20, 330, 640, 10), spread=120, meteors=[(330, 40), (600, 60), (300, 130)])
