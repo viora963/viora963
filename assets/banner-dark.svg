@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-label="Viora, computer engineering student: security, backend and systems">
+  <rect x="1" y="1" width="1198" height="258" rx="16" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <rect x="56" y="64" width="6" height="132" rx="3" fill="#00bfbf"/>
+  <text x="88" y="118" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="64" font-weight="700" fill="#f0f6fc">Viora</text>
+  <text x="88" y="158" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" fill="#f0f6fc">Computer engineering student</text>
+  <text x="88" y="194" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="22" fill="#9198a1">Security, backend and systems programming</text>
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="20">
+    <text x="800" y="92" fill="#9198a1"><tspan fill="#00bfbf">$</tspan> attack</text>
+    <text x="800" y="126" fill="#9198a1"><tspan fill="#00bfbf">$</tspan> understand</text>
+    <text x="800" y="160" fill="#9198a1"><tspan fill="#00bfbf">$</tspan> fix</text>
+    <text x="800" y="194" fill="#f0f6fc"><tspan fill="#00bfbf">$</tspan> verify</text>
+  </g>
+</svg>
