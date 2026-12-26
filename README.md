@@ -25,6 +25,7 @@ A maintenance management platform built during a software engineering internship
 
 | Project | What it is | Built with |
 |---|---|---|
+| [CodeShare](https://github.com/viora963/Code_Share) | Platform for sharing and managing coding projects as a team | Flask, MySQL |
 | [NOVA Browser](https://github.com/viora963/NOVA-Browser) | Desktop web browser with tabs, history and a Gemini assistant that summarises pages | Java, JavaFX |
 | [RoomBook](https://github.com/viora963/room-booking-app) | Room booking with admin approval and automatic conflict detection | PHP, MySQL |
 | [libft](https://github.com/viora963/Libft_42) | C standard library functions rewritten from scratch | C, Make |
