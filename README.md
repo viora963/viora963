@@ -1,8 +1,6 @@
 <picture>
-  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="assets/sky-dark-mobile.svg">
-  <source media="(max-width: 640px)" srcset="assets/sky-light-mobile.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="assets/sky-dark.svg">
-  <img src="assets/sky-light.svg" alt="Viora, computer engineering student, free to explore everything. An astronaut floats between seven stars, drawing a constellation shaped like a V: Cloud, DevOps, CI/CD, AI, Linux and Networks, meeting at Cybersecurity. Web, Backend, Data, Identity, Automation and Open source float around it." width="100%">
+  <source media="(max-width: 640px)" srcset="assets/banner-small.svg">
+  <img src="assets/banner.svg" alt="Viora, computer engineering student, free to explore everything. An astronaut with a laptop waves next to a row of small planets: AI, Cloud, DevOps, Cybersecurity, CI/CD, Linux and Networks." width="100%">
 </picture>
 
 I love space because out there I'm free to explore everything. I approach computers the same way: I build web applications and C libraries to see how things work, and I study security by attacking systems, fixing them and checking that the fix holds.
