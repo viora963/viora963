@@ -1,7 +1,7 @@
 """Draws the profile banner: python assets/banner.py (needs fonttools and the Segoe UI Variable font from Windows).
 
-A globe turns once every TURN seconds. Its points are projected from real 3D positions, and an arc is a 3D
-Bezier curve, so projecting its four control points is enough to draw it exactly.
+One cloud of 3D points rebuilds itself into a different object for each field. Every frame is worked out here
+(shape, rotation, perspective) and stored as path data, which the browser then plays and smooths.
 """
 import math
 import random
@@ -14,11 +14,12 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 OUT = Path(__file__).parent
 FIELDS = ["Cybersecurity", "Cloud", "DevOps", "CI/CD", "AI", "Linux", "Networks"]
-STEP = 4  # seconds each field is in focus
-TURN = STEP * len(FIELDS) * 2  # every field has two points on the globe
-FRAMES = 56
-TILT = math.radians(12)
-BACK, INK, MUTED, ACCENT, DOT = "#0a101d", "#f3f6fb", "#8d9ab1", "#7fb5ff", "#6f93cc"
+STEP, CHANGE = 5, 1.4  # seconds per field, of which the change of shape
+TOTAL = STEP * len(FIELDS)
+POINTS, BRIGHT = 330, 90  # points in the cloud, and how many of them are white
+SWING = 34  # degrees each object turns to either side
+BACK, INK, MUTED, ACCENT = "#0a101d", "#f3f6fb", "#8d9ab1", "#7fb5ff"
+TAU = 2 * math.pi
 
 
 def font(opsz, wght):
@@ -29,13 +30,17 @@ def font(opsz, wght):
     return instantiateVariableFont(f, {"opsz": opsz, "wght": wght})
 
 
-DISPLAY, TEXT, STRONG = font(36, 600), font(14, 400), font(14, 600)
-num = lambda v: f"{v:.1f}".rstrip("0").rstrip(".").replace("-0", "0" if abs(v) < .05 else "-0")
+DISPLAY, TEXT = font(36, 600), font(14, 400)
 
 
-def width(f, s, size, track=0):
+def num(v):
+    s = f"{v:.1f}".rstrip("0").rstrip(".")
+    return "0" if s == "-0" else s
+
+
+def width(f, s, size):
     cmap = f.getBestCmap()
-    return sum(f["hmtx"][cmap[ord(c)]][0] for c in s) * size / f["head"].unitsPerEm + track * (len(s) - 1)
+    return sum(f["hmtx"][cmap[ord(c)]][0] for c in s) * size / f["head"].unitsPerEm
 
 
 def outline(f, s, x, y, size, track=0):
@@ -47,174 +52,273 @@ def outline(f, s, x, y, size, track=0):
     return pen.getCommands()
 
 
-# ---------- three dimensions ----------
-def place(lat, lon, r=1):
-    a, b = math.radians(lat), math.radians(lon)
-    return r * math.cos(a) * math.sin(b), r * math.sin(a), r * math.cos(a) * math.cos(b)
+# ---------- the seven objects: (ordinary points, bright points, lines), all inside a sphere of radius about 1 ----------
+rnd = random.Random(1337)
 
 
-def project(L, p, turn):
-    """Turns a point around the globe's axis, tilts it, and returns x, y and depth (1 is nearest)."""
-    a = math.radians(turn)
+def along(line, n, spread=0.):
+    """n evenly spaced points on a line through 3D points, scattered by spread."""
+    lengths = [math.dist(a, b) for a, b in zip(line, line[1:])]
+    out = []
+    for i in range(n):
+        left = (i + .5) / n * sum(lengths)
+        for (a, b), size in zip(zip(line, line[1:]), lengths):
+            if left <= size:
+                break
+            left -= size
+        out.append(tuple(p + (q - p) * min(1, left / size) + rnd.uniform(-spread, spread) for p, q in zip(a, b)))
+    return out
+
+
+def ball(n, r, c=(0, 0, 0)):
+    out = []
+    for i in range(n):
+        y, a = 1 - 2 * (i + .5) / n, i * 2.399963
+        s = math.sqrt(1 - y * y)
+        out.append((c[0] + r * s * math.cos(a), c[1] + r * y, c[2] + r * s * math.sin(a)))
+    return out
+
+
+def tube(center, n, r):
+    """Points on the skin of a tube that follows center(t), t from 0 to 1."""
+    out = []
+    for i in range(n):
+        t, a = (i + .5) / n, i * 2.399963
+        p, q = center(t), center(t + .002)
+        size = math.hypot(q[0] - p[0], q[1] - p[1])
+        nx, ny = -(q[1] - p[1]) / size, (q[0] - p[0]) / size
+        out.append((p[0] + nx * r * math.cos(a), p[1] + ny * r * math.cos(a), p[2] + r * math.sin(a)))
+    return out
+
+
+def shield():
+    half = lambda y: .8 if y > .1 else .8 * max(0, 1 - ((.1 - y) / 1.12) ** 2.1)
+    side = [(half(y), y, 0) for y in [.72 - i * 1.74 / 26 for i in range(27)]]
+    edge = [(0, .95, 0), (.4, .84, 0), *side, *[(-x, y, z) for x, y, z in side[::-1]], (-.4, .84, 0), (0, .95, 0)]
+    body = []
+    while len(body) < POINTS - BRIGHT - 110:
+        x, y = rnd.uniform(-.8, .8), rnd.uniform(-1, .8)
+        if abs(x) < half(y) * .94:
+            body.append((x, y, .3 * (1 - (x / .8) ** 2) * (1 - y * y * .6)))
+    check = [(-.34, -.02, .34), (-.08, -.28, .34), (.38, .32, .34)]
+    return along(edge, 110) + body, along(check, BRIGHT, .035), [edge, check]
+
+
+def cloud():
+    parts = [(-.62, -.16, 0, .36), (-.12, .14, 0, .55), (.52, -.06, 0, .44)]
+    floor = -.5
+    inside = lambda p: any(math.dist(p, c[:3]) < c[3] - .01 for c in parts)
+    skin = []
+    for x, y, z, r in parts:
+        skin += [p for p in ball(260, r, (x, y, z)) if p[1] > floor and not inside(p)]
+    rnd.shuffle(skin)
+    edge = []
+    for i in range(73):
+        a = i / 72 * TAU
+        far = max(k / 200 * 1.4 for k in range(200) if inside((k / 200 * 1.4 * math.cos(a), -.2 + k / 200 * 1.4 * math.sin(a), 0)) and -.2 + k / 200 * 1.4 * math.sin(a) > floor)
+        edge.append((far * math.cos(a), -.2 + far * math.sin(a), 0))
+    base = [(rnd.uniform(-.85, .85), floor, rnd.uniform(-.25, .25)) for _ in range(40)]
+    # three machines connected to it
+    ends = [(-.62, -1), (0, -1), (.62, -1)]
+    cables = [[(x * .5, floor, 0), (x * .5, -.72, 0), (x, -.72, 0), (x, y + .1, 0)] for x, y in ends]
+    drops = [ball(12, .09, (x, y, 0)) for x, y in ends]
+    lines = [edge] + cables
+    return (base + skin)[:POINTS - BRIGHT], along(edge, BRIGHT - 36) + sum(drops, []), lines
+
+
+def loop():
+    def center(t):
+        a = t * TAU
+        d = 1 + math.sin(a) ** 2
+        return 1.22 * math.cos(a) / d, 1.65 * math.sin(a) * math.cos(a) / d, .24 * math.sin(a)
+    line = [center(i / 72) for i in range(73)]
+    return tube(center, POINTS - BRIGHT, .15), along(line, BRIGHT), [line]
+
+
+def pipeline():
+    lines, body, bright = [], [], []
+    for turn in (0, math.pi):
+        center = lambda t, turn=turn: (.78 * math.cos(turn + .35 - t * 2.5), .78 * math.sin(turn + .35 - t * 2.5), 0)
+        body += tube(center, (POINTS - BRIGHT) // 2, .11)
+        a = turn + .35 - 2.5
+        tip = lambda r, b: (r * math.cos(a + b), r * math.sin(a + b), 0)
+        head = [tip(1.07, .02), tip(.78, -.42), tip(.49, .02), tip(1.07, .02)]
+        lines += [[center(i / 30) for i in range(31)], head]
+        for _ in range(BRIGHT // 2):
+            u, v = sorted((rnd.random(), rnd.random()))
+            bright.append(tuple(p * u + q * (v - u) + r * (1 - v) for p, q, r in zip(*head[:3])))
+    return body, bright, lines
+
+
+def brain():
+    layers = [[(x, (i - (n - 1) / 2) * .43, .3 * math.sin(i * 2.1 + x * 4)) for i in range(n)] for x, n in ((-1.05, 3), (-.36, 5), (.34, 5), (1.02, 2))]
+    nodes = [p for layer in layers for p in layer]
+    lines = [[a, b] for one, two in zip(layers, layers[1:]) for a in one for b in two]
+    each = (POINTS - BRIGHT) // len(nodes)
+    return sum((ball(each, .1, p) for p in nodes), []), sum((ball(BRIGHT // len(nodes), .035, p) for p in nodes), []), lines
+
+
+def terminal():
+    x, y = 1.08, .74
+    frame = [(-x, y, 0), (x, y, 0), (x, -y, 0), (-x, -y, 0), (-x, y, 0)]
+    bar = [(-x, y - .24, 0), (x, y - .24, 0)]
+    prompt, cursor = [(-.72, .2, .06), (-.4, -.06, .06), (-.72, -.32, .06)], [(-.24, -.34, .06), (.22, -.34, .06)]
+    deep = [(a, b, -.16) for a, b, _ in frame]
+    body = along(frame, 92) + along(deep, 70) + along(bar, 34)
+    body += [(-x + .13 + i * .13 + dx, y - .12 + dy, .02) for i in range(3) for dx, dy in ((0, 0), (.03, 0), (0, .03), (-.03, 0), (0, -.03))]
+    body += [(rnd.uniform(-x, x), rnd.uniform(-y, y - .24), -.16) for _ in range(POINTS - BRIGHT - len(body))]
+    return body, along(prompt, 56, .025) + along(cursor, BRIGHT - 56, .02), [frame, bar, prompt, cursor]
+
+
+def globe():
+    hubs = [(20, -60), (48, -20), (5, -12), (35, 30), (-20, 24), (12, 62), (-35, -40), (60, 60), (-8, 100), (40, 120)]
+    at = lambda lat, lon, r=.98: (r * math.cos(math.radians(lat)) * math.sin(math.radians(lon)), r * math.sin(math.radians(lat)), r * math.cos(math.radians(lat)) * math.cos(math.radians(lon)))
+    lines = []
+    for i, j in ((0, 1), (0, 2), (1, 3), (2, 3), (2, 4), (3, 5), (4, 5), (6, 2), (3, 7), (5, 8), (7, 9), (6, 4)):
+        a, b, line = at(*hubs[i]), at(*hubs[j]), []
+        for k in range(13):
+            p = [u + (v - u) * k / 12 for u, v in zip(a, b)]
+            size = math.sqrt(sum(c * c for c in p))
+            line.append(tuple(c / size * (.98 + .2 * math.sin(k / 12 * math.pi)) for c in p))
+        lines.append(line)
+    return ball(POINTS - BRIGHT, .98), sum((ball(BRIGHT // len(hubs), .045, at(*h)) for h in hubs), []), lines
+
+
+OBJECTS = [shield(), cloud(), loop(), pipeline(), brain(), terminal(), globe()]
+
+
+def fill(points, n):
+    """Exactly n points, sorted from left to right so that a change of shape does not cross the whole picture."""
+    points = list(points)
+    points = (points * (n // len(points) + 1))[:n] if len(points) < n else points[:n]
+    points.sort()
+    return [p for i in range(0, n, 15) for p in sorted(points[i:i + 15], key=lambda p: p[1])]
+
+
+PLAIN, WHITE = [fill(o[0], POINTS - BRIGHT) for o in OBJECTS], [fill(o[1], BRIGHT) for o in OBJECTS]
+
+
+def turned(p, angle):
+    a, tilt = math.radians(angle), math.radians(9)
     x, y, z = p[0] * math.cos(a) + p[2] * math.sin(a), p[1], p[2] * math.cos(a) - p[0] * math.sin(a)
-    y, z = y * math.cos(TILT) - z * math.sin(TILT), y * math.sin(TILT) + z * math.cos(TILT)
-    cx, cy, r = L["globe"]
-    return cx + r * x, cy - r * y, z
+    return x, y * math.cos(tilt) - z * math.sin(tilt), y * math.sin(tilt) + z * math.cos(tilt)
 
 
-def arc(p, q, lift):
-    mix = lambda t: [a + (b - a) * t for a, b in zip(p, q)]
-    def push(v):
-        size = math.sqrt(sum(c * c for c in v))
-        return [c / size * lift for c in v]
-    return p, push(mix(.3)), push(mix(.7)), q
+def swing(second):
+    """The angle of an object, `second` seconds after its field came into focus (it lives on during the next change)."""
+    return -SWING + 2 * SWING * second / (STEP + CHANGE)
 
 
-def facing(z):
-    return max(0, min(1, (z - .02) / .35))
+def ease(t):
+    t = max(0, min(1, t))
+    return t * t * t * (t * (6 * t - 15) + 10)
 
 
-class Scene:
+# more frames while the shape changes, fewer while it only turns
+OFFSETS = [CHANGE * i / 9 for i in range(9)] + [CHANGE + (STEP - CHANGE) * i / 7 for i in range(7)]
+TIMES = [k * STEP + t for k in range(len(FIELDS)) for t in OFFSETS] + [TOTAL]
+STILL = OFFSETS.index(CHANGE) + 3
+
+
+class Banner:
     def __init__(self, L, moving):
         self.L, self.moving = L, moving
 
-    def animate(self, attribute, values, dur, extra=""):
-        return f'<animate attributeName="{attribute}" values="{";".join(values)}" dur="{dur}s" repeatCount="indefinite" {extra}/>' if self.moving else ""
-
-    def timed(self, attribute, pairs, dur=TURN, extra=""):
-        """pairs of (second, value), starting at 0 and ending at dur."""
+    def animate(self, attribute, pairs, dur=TOTAL, extra=""):
+        if not self.moving:
+            return ""
         times = ";".join(f"{t / dur:.4f}".rstrip("0").rstrip(".") or "0" for t, _ in pairs)
-        return self.animate(attribute, [str(v) for _, v in pairs], dur, f'keyTimes="{times}" {extra}')
+        return f'<animate attributeName="{attribute}" values="{";".join(str(v) for _, v in pairs)}" keyTimes="{times}" dur="{dur}s" repeatCount="indefinite" {extra}/>'
 
-    def turns(self):
-        return [k * 360 / FRAMES for k in range(FRAMES + 1)]
+    def project(self, p):
+        cx, cy, r = self.L["object"]
+        k = 4.4 / (4.4 - p[2])
+        return cx + p[0] * r * k, cy - p[1] * r * k, p[2]
 
-    def window(self, start, end, on, off, fade=.35):
-        """Seconds start to end at value on, the rest at off."""
-        pts = [(0, on if start <= 0 else off)]
-        if start > 0:
-            pts += [(start, off), (start + fade, on)]
-        pts += [(end, on)] + ([(end + fade, off), (TURN, off)] if end + fade < TURN else [(TURN, off)])
-        return [p for i, p in enumerate(pts) if i == 0 or p[0] > pts[i - 1][0]]
+    def cloud(self, sets, color, small, large):
+        """The points as one path per frame: small squares, larger when they are nearer. Units are half pixels."""
+        noise = random.Random(5)
+        quirks = [(noise.uniform(0, .38), [noise.gauss(0, .5) for _ in range(3)]) for _ in sets[0]]
+        def frame(time):
+            k = min(int(time // STEP), len(FIELDS) - 1) if time < TOTAL else 0
+            since = time - k * STEP if time < TOTAL else 0
+            old, new = sets[k - 1], sets[k]
+            d, px, py = "", 0, 0
+            for a, b, (late, push) in zip(old, new, quirks):
+                e = ease((since / CHANGE - late) / .62)
+                p = [u + (v - u) * e + w * math.sin(e * math.pi) for u, v, w in zip(turned(a, swing(STEP + since)), turned(b, swing(since)), push)]
+                x, y, z = self.project(p)
+                s = max(1, round(small + (large - small) * (z + 1) / 2))
+                x, y = round(2 * x - s / 2), round(2 * y - s / 2)
+                d += f"m{x - px} {y - py}h{s}v{s}h-{s}".replace(" -", "-")
+                px, py = x, y + s
+            return "M0 0" + d
+        return (f'<path transform="scale(.5)" d="{frame(TIMES[STILL])}" fill="{color}">'
+                + self.animate("d", [(t, frame(t)) for t in TIMES]) + "</path>")
 
-    def dots(self):
-        """Rings of evenly spaced points: moving each one by a single gap and starting over looks like endless turning."""
-        out = []
-        for lat in range(-15, 90, 5):
-            n = max(4, round(72 * math.cos(math.radians(lat))))
-            gap = 360 / n
-            def frame(shift):
-                d = ""
-                for k in range(-n // 2, n // 2):
-                    x, y, z = project(self.L, place(lat, k * gap), shift)
-                    if project(self.L, place(lat, (k + .5) * gap), 0)[2] > 0:
-                        d += f"M{num(x)} {num(y)}h0"
-                return d
-            out.append(f'<path d="{frame(0)}">{self.animate("d", [frame(gap * i / 3) for i in range(4)], round(TURN / n, 3))}</path>')
-        return "".join(out)
-
-    def link(self, a, b, lift, start, dur, color, base, width):
-        """An arc that turns with the globe, and a signal that runs along it."""
-        points = arc(place(*a), place(*b), lift)
-        d, seen = [], []
-        for turn in self.turns():
-            p = [project(self.L, q, turn) for q in points]
-            d.append("M{} {}C{} {} {} {} {} {}".format(*(num(v) for q in p for v in q[:2])))
-            seen.append(min(facing(p[0][2]), facing(p[3][2])))
-        shape = lambda extra, inner="": f'<path d="{d[self.still]}" {extra}>{self.animate("d", d, TURN)}{inner}</path>'
-        run = [(0, 16), (start, 16), (start + dur, -100), (TURN, -100)] if start > 0 else [(0, 16), (dur, -100), (TURN, -100)]
-        signal = shape(f'pathLength="100" stroke="{color}" stroke-width="{width}" stroke-dasharray="16 200" stroke-dashoffset="-42" stroke-linecap="round"', self.timed("stroke-dashoffset", run))
-        return (f'<g opacity="{seen[self.still]:.2f}">{self.animate("opacity", [f"{v:.2f}" for v in seen], TURN)}'
-                f'{shape(f"""stroke="{color}" stroke-width="1" opacity="{base}" """)}{signal if self.moving or start == self.first else ""}</g>')
-
-    def point(self, spot, body):
-        path = [project(self.L, place(*spot), t) for t in self.turns()]
-        x, y, z = path[self.still]
-        move = (f'<animateTransform attributeName="transform" type="translate" values="{";".join(f"{num(a)} {num(b)}" for a, b, _ in path)}" dur="{TURN}s" repeatCount="indefinite"/>' if self.moving else "")
-        return (f'<g transform="translate({num(x)} {num(y)})" opacity="{facing(z):.2f}">{move}'
-                f'{self.animate("opacity", [f"{facing(p[2]):.2f}" for p in path], TURN)}{body}</g>')
-
-    def orbit(self, rx, ry, tilt, dur, begin):
-        """A satellite: the far half of its path is drawn before the globe, the near half after it."""
-        cx, cy, _ = self.L["globe"]
-        halves = []
-        for sweep, offset in ((1, 0), (0, dur / 2)):
-            d = f"M{-rx if sweep else rx} 0A{rx} {ry} 0 0 1 {rx if sweep else -rx} 0"
-            line = f'<path d="{d}" stroke="{ACCENT}" stroke-width="1" opacity=".22"/>'
-            if self.moving:
-                line += (f'<path d="{d}" pathLength="100" stroke="{INK}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="9 300" stroke-dashoffset="9" opacity=".9">'
-                         f'<animate attributeName="stroke-dashoffset" values="9;-100;-100" keyTimes="0;.545;1" dur="{dur}s" begin="{begin + offset - dur}s" repeatCount="indefinite"/></path>')
-            halves.append(f'<g transform="translate({cx} {cy}) rotate({tilt})">{line}</g>')
-        return halves
+    def lines(self, k):
+        """The object's outline: it appears once the points have arrived, and signals run along it."""
+        def frame(since):
+            return "".join("M" + "L".join(f"{num(x)} {num(y)}" for x, y, _ in (self.project(turned(p, swing(since))) for p in line)) for line in OBJECTS[k][2])
+        start = k * STEP
+        moments = [CHANGE * .7 + (STEP - CHANGE * .7) * i / 9 for i in range(10)]
+        pairs = [(start + m, frame(m)) for m in moments]
+        pairs = [(0, pairs[0][1]), *pairs] + ([(TOTAL, pairs[-1][1])] if pairs[-1][0] < TOTAL else [])
+        on = [(0, 0), (start + CHANGE * .75, 0), (start + CHANGE + .5, 1), (start + STEP - .35, 1), (start + STEP - .05, 0)]
+        on += [(TOTAL, 0)]
+        move, base = self.animate("d", pairs), frame(OFFSETS[STILL])
+        many = len(OBJECTS[k][2]) > 20
+        flow = f'<animate attributeName="stroke-dashoffset" values="{96 if many else 64};0" dur="{2.4 if many else 1.5}s" repeatCount="indefinite"/>' if self.moving else ""
+        return (f'<g opacity="{1 if k == 0 and not self.moving else 0}">{self.animate("opacity", on)}'
+                f'<path d="{base}" stroke="{ACCENT}" stroke-width="{.8 if many else 1.4}" opacity="{.45 if many else .7}">{move}</path>'
+                f'<path d="{base}" stroke="{INK}" stroke-width="{1.2 if many else 2}" stroke-linecap="round" stroke-dasharray="{"6 90" if many else "10 54"}" opacity=".9">{move}{flow}</path></g>')
 
     def draw(self):
-        L, rnd = self.L, random.Random(7)
-        w, h, (cx, cy, r) = L["w"], L["h"], L["globe"]
-        self.still = 2 * FRAMES // TURN  # the frame shown when nothing moves: the first field in focus
-        self.first = 3
-        gap = 360 / (2 * len(FIELDS))
-        lats = [46, 33, 50, 36, 44, 30, 48, 34, 45, 38, 52, 32, 43, 37]
-        spots = [(lats[i], -(i + .5) * gap) for i in range(len(lats))]
-        orbits = [self.orbit(*o) for o in L["orbits"]]
+        L, dice = self.L, random.Random(7)
+        w, h, (cx, cy, r) = L["w"], L["h"], L["object"]
         o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" fill="none" role="img" aria-label="Viora, computer engineering student. {", ".join(FIELDS)}">',
-             f'<defs><clipPath id="frame"><rect width="{w}" height="{h}" rx="10"/></clipPath><clipPath id="line"><rect x="0" y="{L["name"][1] - L["name"][2]}" width="{w}" height="{L["name"][2] * 1.25:.0f}"/></clipPath>'
-             f'<radialGradient id="ball" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{r}" fx="{cx - r * .45:.0f}" fy="{cy - r * .7:.0f}"><stop stop-color="#22395f"/><stop offset=".55" stop-color="#111d35"/><stop offset="1" stop-color="#0a1120"/></radialGradient>'
-             f'<radialGradient id="dot" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{r}" fx="{cx - r * .4:.0f}" fy="{cy - r * .6:.0f}"><stop stop-color="#b4d2ff"/><stop offset=".6" stop-color="{DOT}" stop-opacity=".9"/><stop offset="1" stop-color="{DOT}" stop-opacity=".2"/></radialGradient>'
-             f'<radialGradient id="air" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{r * 1.32:.0f}"><stop offset=".74" stop-color="#4f8fea" stop-opacity=".34"/><stop offset=".84" stop-color="#4f8fea" stop-opacity=".1"/><stop offset="1" stop-color="#4f8fea" stop-opacity="0"/></radialGradient>'
-             f'<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="{cx - r}" y1="{cy - r}" x2="{cx + r * .5:.0f}" y2="{cy}"><stop stop-color="#dcebff"/><stop offset=".55" stop-color="{ACCENT}" stop-opacity=".5"/><stop offset="1" stop-color="{ACCENT}" stop-opacity="0"/>'
-             + (f'<animateTransform attributeName="gradientTransform" type="rotate" values="-14 {cx} {cy};62 {cx} {cy};-14 {cx} {cy}" dur="{TURN / 2:g}s" calcMode="spline" keyTimes="0;.5;1" keySplines=".4 0 .6 1;.4 0 .6 1" repeatCount="indefinite"/>' if self.moving else "") + '</linearGradient>'
-             f'<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{BACK}" stop-opacity="0"/><stop offset="1" stop-color="{BACK}"/></linearGradient>'
-             f'<linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{BACK}"/><stop offset="1" stop-color="#0e1a30"/></linearGradient></defs>',
-             f'<g clip-path="url(#frame)"><rect width="{w}" height="{h}" fill="url(#sky)"/>']
+             f'<defs><clipPath id="frame"><rect width="{w}" height="{h}" rx="10"/></clipPath><clipPath id="line"><rect y="{L["name"][1] - L["name"][2]}" width="{w}" height="{L["name"][2] * 1.25:.0f}"/></clipPath>'
+             f'<radialGradient id="glow"><stop stop-color="#3f7fe0" stop-opacity=".34"/><stop offset=".5" stop-color="#2f62b8" stop-opacity=".13"/><stop offset="1" stop-color="#2f62b8" stop-opacity="0"/></radialGradient>'
+             f'<linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{BACK}"/><stop offset="1" stop-color="#0e1a30"/></linearGradient>']
+        if L["horizon"]:
+            hx, hy, hr = L["horizon"]
+            o.append(f'<radialGradient id="air" gradientUnits="userSpaceOnUse" cx="{hx}" cy="{hy}" r="{hr + 60}"><stop offset="{hr / (hr + 60):.4f}" stop-color="#5b9cf5" stop-opacity=".4"/><stop offset="{(hr + 18) / (hr + 60):.4f}" stop-color="#4f8fea" stop-opacity=".12"/><stop offset="1" stop-color="#4f8fea" stop-opacity="0"/></radialGradient>'
+                     f'<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="{hx - 330}" y1="0" x2="{hx + 330}" y2="0"><stop stop-color="{ACCENT}" stop-opacity="0"/><stop offset=".5" stop-color="#e4efff"/><stop offset="1" stop-color="{ACCENT}" stop-opacity="0"/>'
+                     + (f'<animateTransform attributeName="gradientTransform" type="translate" values="-150 0;150 0;-150 0" dur="{STEP * 4}s" calcMode="spline" keyTimes="0;.5;1" keySplines=".4 0 .6 1;.4 0 .6 1" repeatCount="indefinite"/>' if self.moving else "") + "</linearGradient>")
+        o.append(f'</defs><g clip-path="url(#frame)"><rect width="{w}" height="{h}" fill="url(#sky)"/>')
         for i in range(L["stars"]):
-            x, y, a = rnd.randrange(w), rnd.randrange(h), rnd.uniform(.12, .5)
-            o.append(f'<circle cx="{x}" cy="{y}" r="{rnd.choice([.6, .8, 1])}" fill="#cfe0ff" opacity="{a:.2f}">' + (self.animate("opacity", [f"{a:.2f}", "0.05", f"{a:.2f}"], round(rnd.uniform(4, 9), 1)) if i % 3 == 0 else "") + "</circle>")
-        o += [f'<circle cx="{cx}" cy="{cy}" r="{r * 1.32:.0f}" fill="url(#air)"/>', *(a for a, _ in orbits),
-              f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#ball)"/><g stroke="url(#dot)" stroke-width="{L["dot"]}" stroke-linecap="round">{self.dots()}</g>',
-              f'<circle cx="{cx}" cy="{cy}" r="{r}" stroke="url(#rim)" stroke-width="1.6"/>']
-        for i in range(12):  # quiet background traffic
-            a = (rnd.uniform(2, 62), i * 30 + rnd.uniform(-9, 9))
-            b = (rnd.uniform(2, 62), a[1] + rnd.choice([-1, 1]) * rnd.uniform(28, 48))
-            o.append(self.link(a, b, 1.22, rnd.uniform(1, TURN - 4), 2.4, DOT, .3, 1.4))
-        for i, spot in enumerate(spots):
-            after = spots[(i + 1) % len(spots)]
-            o.append(self.link(spot, after, 1.2, i * STEP + STEP - 1, 1.2, ACCENT, .75, 2.6))
-        for i, spot in enumerate(spots):
-            name, start = FIELDS[i % len(FIELDS)], i * STEP
-            lit = self.window(start, start + STEP - .35, 1, 0)
-            first = 1 if i == 0 else 0
-            size = L["tag"]
-            wide = width(STRONG, name, size)
-            pulse = "".join(f'<circle r="5" stroke="{INK}" stroke-width="1.2" opacity="0">' + self.animate("r", ["4", "20"], 2, f'begin="-{b}s"') + self.animate("opacity", [".8", "0"], 2, f'begin="-{b}s"') + "</circle>" for b in (0, 1)) if self.moving else ""
-            o.append(self.point(spot, f'<circle r="2.6" fill="{ACCENT}"/><g opacity="{first}">{self.timed("opacity", lit)}{pulse}<circle r="4.2" fill="{INK}"/>'
-                     f'<path d="M4 -5L16 -20H{26 + wide:.0f}" stroke="{INK}" stroke-width="1" opacity=".7"/><path d="{outline(STRONG, name, 20, -26, size)}" fill="{INK}" stroke="{BACK}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"/></g>'))
-        o += [b for _, b in orbits]
-        o.append(f'<rect y="{L["fade"][0]}" width="{w}" height="{L["fade"][1] - L["fade"][0]}" fill="url(#fade)"/><rect y="{L["fade"][1]}" width="{w}" height="{h - L["fade"][1]}" fill="{BACK}"/>' if L["fade"] else "")
+            x, y, a = dice.randrange(w), dice.randrange(h), dice.uniform(.12, .5)
+            dur = round(dice.uniform(4, 9), 1)
+            o.append(f'<circle cx="{x}" cy="{y}" r="{dice.choice([.6, .8, 1])}" fill="#cfe0ff" opacity="{a:.2f}">' + (self.animate("opacity", [(0, f"{a:.2f}"), (dur / 2, .05), (dur, f"{a:.2f}")], dur) if i % 3 == 0 else "") + "</circle>")
+        if L["horizon"]:
+            o.append(f'<circle cx="{hx}" cy="{hy}" r="{hr + 60}" fill="url(#air)"/><circle cx="{hx}" cy="{hy}" r="{hr}" fill="#0a1222" stroke="url(#rim)" stroke-width="1.6"/>')
+        # the glow swells each time the cloud rebuilds itself
+        beat = [(0, r * 1.5), (CHANGE * .6, r * 2.1), (CHANGE * 1.6, r * 1.65), (STEP, r * 1.5)]
+        o.append(f'<circle cx="{cx}" cy="{cy}" r="{r * 1.65:.0f}" fill="url(#glow)">{self.animate("r", [(t, round(v)) for t, v in beat], STEP)}</circle>')
+        if self.moving:
+            o.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{r * .4:.0f}" ry="{r * .4:.0f}" stroke="{ACCENT}" opacity="0">' + self.animate("rx", [(0, round(r * .4)), (CHANGE * 1.3, round(r * 2.4)), (STEP, round(r * 2.4))], STEP)
+                     + self.animate("ry", [(0, round(r * .4)), (CHANGE * 1.3, round(r * 2.4)), (STEP, round(r * 2.4))], STEP) + self.animate("opacity", [(0, 0), (.25, .5), (CHANGE * 1.3, 0), (STEP, 0)], STEP) + "</ellipse>")
+        o.append(self.cloud(PLAIN, ACCENT, *L["dots"]))
+        o += [self.lines(k) for k in (range(len(FIELDS)) if self.moving else [0])]
+        o.append(self.cloud(WHITE, INK, *L["dots"]))
         # words
         x, y, size = L["name"]
-        ease = 'calcMode="spline" keySplines=".2 .7 .2 1" fill="freeze"'
-        rise = f'<animateTransform attributeName="transform" type="translate" values="0 {size};0 0" keyTimes="0;1" dur="1.1s" {ease}/>' if self.moving else ""
-        show = lambda at: f'<animate attributeName="opacity" values="0;0;1" keyTimes="0;{at / (at + .8):.2f};1" dur="{at + .8}s" fill="freeze"/>' if self.moving else ""
+        once = 'calcMode="spline" keySplines=".2 .7 .2 1" fill="freeze"'
+        rise = f'<animateTransform attributeName="transform" type="translate" values="0 {size};0 0" keyTimes="0;1" dur="1.1s" {once}/>' if self.moving else ""
         o.append(f'<g clip-path="url(#line)"><path d="{outline(DISPLAY, "Viora", x, y, size, -size * .02)}" fill="{INK}">{rise}</path></g>')
         x, y, size = L["role"]
-        o.append(f'<path d="{outline(TEXT, "Computer engineering student", x, y, size)}" fill="#c3cde0">{show(.6)}</path>')
-        bars, size = [], L["field"]
+        show = '<animate attributeName="opacity" values="0;0;1" keyTimes="0;.45;1" dur="1.4s" fill="freeze"/>' if self.moving else ""
+        o.append(f'<path d="{outline(TEXT, "Computer engineering student", x, y, size)}" fill="#c3cde0">{show}</path>')
+        size, last = L["field"], len(FIELDS) - 1
         for i, (name, (x, y)) in enumerate(zip(FIELDS, self.row())):
-            on = [(0, INK if i == 0 else MUTED)]
-            for lap in (0, 1):
-                s = (lap * len(FIELDS) + i) * STEP
-                on += ([(s, MUTED), (s + .4, INK)] if s else []) + [(s + STEP, INK), (s + STEP + .4, MUTED)]
-            on = [p for p in on if p[0] < TURN] + [(TURN, INK if i == len(FIELDS) - 1 else MUTED)]
-            o.append(f'<path d="{outline(TEXT, name, x, y, size)}" fill="{INK if i == 0 else MUTED}">{self.timed("fill", on)}</path>')
-            bars.append((x, y + size * .62, width(TEXT, name, size)))
-        # the marker slides to the field in focus
-        stops = []
-        for k in range(2 * len(FIELDS)):
-            stops += [(k * STEP + (.5 if k else 0), bars[k % len(FIELDS)]), ((k + 1) * STEP, bars[k % len(FIELDS)])]
-        stops[-1] = (TURN, stops[-1][1])
-        glide = 'calcMode="spline" keySplines="' + ";".join([".5 0 .2 1"] * (len(stops) - 1)) + '"'
-        x, y, wide = bars[0]
-        o.append(f'<rect x="{num(x)}" y="{num(y)}" width="{num(wide)}" height="2" rx="1" fill="{ACCENT}">' + "".join(self.timed(a, [(t, num(b[n])) for t, b in stops], TURN, glide) for n, a in enumerate(("x", "y", "width"))) + "</rect>")
+            s, e, wide = i * STEP, (i + 1) * STEP, width(TEXT, name, size)
+            on = [(0, INK if i == 0 else MUTED)] + ([(s, MUTED), (s + .4, INK)] if i else []) + ([(e, INK), (e + .4, MUTED), (TOTAL, MUTED)] if i < last else [(TOTAL, INK)])
+            o.append(f'<path d="{outline(TEXT, name, x, y, size)}" fill="{INK if i == 0 else MUTED}">{self.animate("fill", on)}</path>')
+            # a line under the name fills up while its object is shown
+            grow = [(0, 0)] + ([(s, 0)] if i else []) + [(e, num(wide))] + ([(e + .01, num(wide)), (TOTAL, num(wide))] if i < last else [])
+            see = ([(0, 1)] if i == 0 else [(0, 0), (s, 0), (s + .05, 1)]) + ([(e, 1), (e + .4, 0), (TOTAL, 0)] if i < last else [(TOTAL, 1)])
+            o.append(f'<g opacity="{1 if i == 0 else 0}">{self.animate("opacity", see)}<rect x="{num(x)}" y="{num(y + size * .62)}" width="{num(wide)}" height="2" rx="1" fill="#2a3a59"/>'
+                     f'<rect x="{num(x)}" y="{num(y + size * .62)}" width="{num(wide)}" height="2" rx="1" fill="{ACCENT}">{self.animate("width", grow)}</rect></g>')
         o.append(f'</g><rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="9.500" stroke="#22304c"/></svg>')
         return "".join(o)
 
@@ -227,16 +331,14 @@ class Scene:
         return places
 
 
-WIDE = dict(w=1200, h=270, globe=(960, 316, 246), dot=2.3, stars=60, tag=18, fade=None,
-            orbits=[(330, 74, -16, 15, 0), (300, 120, 24, 21, 6)],
+WIDE = dict(w=1200, h=270, object=(940, 121, 98), dots=(2.6, 6.8), stars=60, horizon=(940, 1150, 908),
             name=(56, 118, 88), role=(60, 156, 23), field=19, space=24, rows=[(60, 216)], split=[FIELDS])
-NARROW = dict(w=640, h=270, globe=(470, 206, 158), dot=1.9, stars=36, tag=17, fade=(130, 192),
-              orbits=[(205, 48, -16, 15, 0), (188, 78, 24, 21, 6)],
+NARROW = dict(w=640, h=270, object=(492, 92, 68), dots=(2, 5.2), stars=36, horizon=None,
               name=(28, 82, 72), role=(31, 114, 21), field=22, space=24, rows=[(31, 194), (31, 236)], split=[FIELDS[:4], FIELDS[4:]])
 
 if __name__ == "__main__":
     for size, layout in (("", WIDE), ("-small", NARROW)):
         for kind, moving in (("", True), ("-still", False)):
-            svg = Scene(layout, moving).draw()
+            svg = Banner(layout, moving).draw()
             (OUT / f"banner{size}{kind}.svg").write_text(svg, encoding="utf-8", newline="\n")
             print(f"banner{size}{kind}.svg", len(svg) // 1024, "KB")

@@ -2,7 +2,7 @@
   <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="assets/banner-small-still.svg">
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/banner-still.svg">
   <source media="(max-width: 640px)" srcset="assets/banner-small.svg">
-  <img src="assets/banner.svg" alt="Viora, computer engineering student. Cybersecurity, Cloud, DevOps, CI/CD, AI, Linux and Networks, shown as connected points on a rotating globe." width="100%">
+  <img src="assets/banner.svg" alt="Viora, computer engineering student. Cybersecurity, Cloud, DevOps, CI/CD, AI, Linux and Networks, shown one after another as 3D objects made of points." width="100%">
 </picture>
 
 Computer engineering student focused on application and network security, identity management and Linux hardening. I build web applications and C libraries, and I study security by attacking systems, fixing them and verifying that the fix holds.
