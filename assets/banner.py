@@ -1,6 +1,6 @@
 """Draws the profile banner: python assets/banner.py (needs fonttools and the Segoe UI Variable font from Windows).
 
-One cloud of 3D points rebuilds itself into a different object for each field. Every frame is worked out here
+The name draws itself, next to one cloud of 3D points that rebuilds itself into a different object for each field. Every frame is worked out here
 (shape, rotation, perspective, and what each object does) and stored as path data, which the browser then plays and smooths.
 """
 import math
@@ -18,7 +18,7 @@ STEP, CHANGE = 5, 1.4  # seconds per field, of which the change of shape
 TOTAL = STEP * len(FIELDS)
 POINTS, BRIGHT = 330, 90  # points in the cloud, and how many of them are white
 SWING = 34  # degrees each object turns to either side
-BACK, INK, MUTED, ACCENT, THREAT = "#0a101d", "#f3f6fb", "#8d9ab1", "#7fb5ff", "#ff7d7d"
+BACK, INK, ACCENT, THREAT = "#0a101d", "#f3f6fb", "#7fb5ff", "#ff7d7d"
 TAU = 2 * math.pi
 
 
@@ -380,10 +380,11 @@ class Banner:
     def draw(self):
         L, dice = self.L, random.Random(7)
         w, h, (cx, cy, r) = L["w"], L["h"], L["object"]
-        o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" fill="none" role="img" aria-label="Viora, computer engineering student. {", ".join(FIELDS)}">',
-             f'<defs><clipPath id="frame"><rect width="{w}" height="{h}" rx="10"/></clipPath><clipPath id="line"><rect y="{L["name"][1] - L["name"][2]}" width="{w}" height="{L["name"][2] * 1.25:.0f}"/></clipPath>'
+        o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" fill="none" role="img" aria-label="Viora, computer engineering student">',
+             f'<defs><clipPath id="frame"><rect width="{w}" height="{h}" rx="10"/></clipPath>'
              f'<radialGradient id="glow"><stop stop-color="#3f7fe0" stop-opacity=".34"/><stop offset=".5" stop-color="#2f62b8" stop-opacity=".13"/><stop offset="1" stop-color="#2f62b8" stop-opacity="0"/></radialGradient>'
-             f'<linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{BACK}"/><stop offset="1" stop-color="#0e1a30"/></linearGradient>']
+             f'<linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{BACK}"/><stop offset="1" stop-color="#0e1a30"/></linearGradient>',
+             self.shine()]
         if L["horizon"]:
             hx, hy, hr = L["horizon"]
             o.append(f'<radialGradient id="air" gradientUnits="userSpaceOnUse" cx="{hx}" cy="{hy}" r="{hr + 60}"><stop offset="{hr / (hr + 60):.4f}" stop-color="#5b9cf5" stop-opacity=".4"/><stop offset="{(hr + 18) / (hr + 60):.4f}" stop-color="#4f8fea" stop-opacity=".12"/><stop offset="1" stop-color="#4f8fea" stop-opacity="0"/></radialGradient>'
@@ -411,38 +412,33 @@ class Banner:
         o.append(self.cloud(WHITE, INK, *L["dots"]))
         # words
         x, y, size = L["name"]
-        once = 'calcMode="spline" keySplines=".2 .7 .2 1" fill="freeze"'
-        rise = f'<animateTransform attributeName="transform" type="translate" values="0 {size};0 0" keyTimes="0;1" dur="1.1s" {once}/>' if self.moving else ""
-        o.append(f'<g clip-path="url(#line)"><path d="{outline(DISPLAY, "Viora", x, y, size, -size * .02)}" fill="{INK}">{rise}</path></g>')
+        for i, letter in enumerate("Viora"):  # each letter is drawn as a line, then fills with light
+            d, start = outline(DISPLAY, letter, x, y, size), .15 + i * .16
+            x += width(DISPLAY, letter, size) - size * .02
+            if self.moving:
+                end = start + 1.5
+                o.append(f'<path d="{d}" pathLength="1" stroke="{ACCENT}" stroke-width="1.6" stroke-dasharray="1 1" stroke-dashoffset="1">'
+                         f'<animate attributeName="stroke-dashoffset" values="1;1;0" keyTimes="0;{start / end:.3f};1" dur="{end:.2f}s" fill="freeze"/>'
+                         f'<animate attributeName="opacity" values="1;1;0" keyTimes="0;.7;1" dur="{end + .7:.2f}s" fill="freeze"/></path>')
+            fade = f'<animate attributeName="opacity" values="0;0;1" keyTimes="0;.6;1" dur="{start + 1.7:.2f}s" fill="freeze"/>' if self.moving else ""
+            o.append(f'<path d="{d}" fill="url(#shine)">{fade}</path>')
         x, y, size = L["role"]
-        show = '<animate attributeName="opacity" values="0;0;1" keyTimes="0;.45;1" dur="1.4s" fill="freeze"/>' if self.moving else ""
+        show = '<animate attributeName="opacity" values="0;0;1" keyTimes="0;.6;1" dur="2.6s" fill="freeze"/>' if self.moving else ""
         o.append(f'<path d="{outline(TEXT, "Computer engineering student", x, y, size)}" fill="#c3cde0">{show}</path>')
-        size, last = L["field"], len(FIELDS) - 1
-        for i, (name, (x, y)) in enumerate(zip(FIELDS, self.row())):
-            s, e, wide = i * STEP, (i + 1) * STEP, width(TEXT, name, size)
-            on = [(0, INK if i == 0 else MUTED)] + ([(s, MUTED), (s + .4, INK)] if i else []) + ([(e, INK), (e + .4, MUTED), (TOTAL, MUTED)] if i < last else [(TOTAL, INK)])
-            o.append(f'<path d="{outline(TEXT, name, x, y, size)}" fill="{INK if i == 0 else MUTED}">{self.animate("fill", on)}</path>')
-            # a line under the name fills up while its object is shown
-            grow = [(0, 0)] + ([(s, 0)] if i else []) + [(e, num(wide))] + ([(e + .01, num(wide)), (TOTAL, num(wide))] if i < last else [])
-            see = ([(0, 1)] if i == 0 else [(0, 0), (s, 0), (s + .05, 1)]) + ([(e, 1), (e + .4, 0), (TOTAL, 0)] if i < last else [(TOTAL, 1)])
-            o.append(f'<g opacity="{1 if i == 0 else 0}">{self.animate("opacity", see)}<rect x="{num(x)}" y="{num(y + size * .62)}" width="{num(wide)}" height="2" rx="1" fill="#2a3a59"/>'
-                     f'<rect x="{num(x)}" y="{num(y + size * .62)}" width="{num(wide)}" height="2" rx="1" fill="{ACCENT}">{self.animate("width", grow)}</rect></g>')
         o.append(f'</g><rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="9.500" stroke="#22304c"/></svg>')
         return "".join(o)
 
-    def row(self):
-        L, places = self.L, []
-        for (x, y), names in zip(L["rows"], L["split"]):
-            for name in names:
-                places.append((x, y))
-                x += width(TEXT, name, L["field"]) + L["space"]
-        return places
+    def shine(self):
+        """The colour of the name: white, with a band of blue light that crosses it each time the cloud changes."""
+        x, _, size = self.L["name"]
+        long = width(DISPLAY, "Viora", size)
+        move = (f'<animateTransform attributeName="gradientTransform" type="translate" values="{-long:.0f} 0;{-long:.0f} 0;{long * 1.3:.0f} 0;{long * 1.3:.0f} 0" keyTimes="0;.5;.86;1" dur="{STEP}s" repeatCount="indefinite"/>' if self.moving else "")
+        return (f'<linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="{x}" y1="0" x2="{x + long * .8:.0f}" y2="{size * .5:.0f}">'
+                f'<stop stop-color="{INK}"/>' + (f'<stop offset=".5" stop-color="{ACCENT}"/>' if self.moving else "") + f'<stop offset="1" stop-color="{INK}"/>{move}</linearGradient>')
 
 
-WIDE = dict(w=1200, h=270, object=(940, 121, 98), dots=(2.6, 6.8), stars=60, horizon=(940, 1150, 908),
-            name=(56, 118, 88), role=(60, 156, 23), field=19, space=24, rows=[(60, 216)], split=[FIELDS])
-NARROW = dict(w=640, h=270, object=(492, 92, 68), dots=(2, 5.2), stars=36, horizon=None,
-              name=(28, 82, 72), role=(31, 114, 21), field=22, space=24, rows=[(31, 194), (31, 236)], split=[FIELDS[:4], FIELDS[4:]])
+WIDE = dict(w=1200, h=230, object=(930, 104, 86), dots=(2.5, 6.4), stars=60, horizon=(930, 1112, 908), name=(56, 134, 142), role=(64, 182, 27))
+NARROW = dict(w=640, h=190, object=(508, 95, 68), dots=(2, 5.2), stars=32, horizon=None, name=(28, 108, 112), role=(34, 148, 22))
 
 if __name__ == "__main__":
     for size, layout in (("", WIDE), ("-small", NARROW)):
