@@ -1,7 +1,7 @@
 """Draws the profile banner: python assets/banner.py (needs fonttools and the Segoe UI Variable font from Windows).
 
 One cloud of 3D points rebuilds itself into a different object for each field. Every frame is worked out here
-(shape, rotation, perspective) and stored as path data, which the browser then plays and smooths.
+(shape, rotation, perspective, and what each object does) and stored as path data, which the browser then plays and smooths.
 """
 import math
 import random
@@ -18,7 +18,7 @@ STEP, CHANGE = 5, 1.4  # seconds per field, of which the change of shape
 TOTAL = STEP * len(FIELDS)
 POINTS, BRIGHT = 330, 90  # points in the cloud, and how many of them are white
 SWING = 34  # degrees each object turns to either side
-BACK, INK, MUTED, ACCENT = "#0a101d", "#f3f6fb", "#8d9ab1", "#7fb5ff"
+BACK, INK, MUTED, ACCENT, THREAT = "#0a101d", "#f3f6fb", "#8d9ab1", "#7fb5ff", "#ff7d7d"
 TAU = 2 * math.pi
 
 
@@ -209,13 +209,21 @@ def swing(second):
     return -SWING + 2 * SWING * second / (STEP + CHANGE)
 
 
+def pose(k, p, since):
+    """Where a point of object k is, `since` seconds after its field came into focus."""
+    if FIELDS[k] == "CI/CD":  # the pipeline keeps running
+        a = -since * .8
+        p = p[0] * math.cos(a) - p[1] * math.sin(a), p[0] * math.sin(a) + p[1] * math.cos(a), p[2]
+    return turned(p, -60 + 32 * since if FIELDS[k] == "Networks" else swing(since))
+
+
 def ease(t):
     t = max(0, min(1, t))
     return t * t * t * (t * (6 * t - 15) + 10)
 
 
 # more frames while the shape changes, fewer while it only turns
-OFFSETS = [CHANGE * i / 9 for i in range(9)] + [CHANGE + (STEP - CHANGE) * i / 7 for i in range(7)]
+OFFSETS = [CHANGE * i / 14 for i in range(14)] + [CHANGE + (STEP - CHANGE) * i / 7 for i in range(7)]
 TIMES = [k * STEP + t for k in range(len(FIELDS)) for t in OFFSETS] + [TOTAL]
 STILL = OFFSETS.index(CHANGE) + 3
 
@@ -246,7 +254,9 @@ class Banner:
             d, px, py = "", 0, 0
             for a, b, (late, push) in zip(old, new, quirks):
                 e = ease((since / CHANGE - late) / .62)
-                p = [u + (v - u) * e + w * math.sin(e * math.pi) for u, v, w in zip(turned(a, swing(STEP + since)), turned(b, swing(since)), push)]
+                spin = TAU * ease(since / CHANGE)  # one full turn of the vortex
+                p = [u + (v - u) * e + w * math.sin(e * math.pi) for u, v, w in zip(pose(k - 1, a, STEP + since), pose(k, b, since), push)]
+                p = [p[0] * math.cos(spin) + p[2] * math.sin(spin), p[1], p[2] * math.cos(spin) - p[0] * math.sin(spin)]
                 x, y, z = self.project(p)
                 s = max(1, round(small + (large - small) * (z + 1) / 2))
                 x, y = round(2 * x - s / 2), round(2 * y - s / 2)
@@ -259,19 +269,113 @@ class Banner:
     def lines(self, k):
         """The object's outline: it appears once the points have arrived, and signals run along it."""
         def frame(since):
-            return "".join("M" + "L".join(f"{num(x)} {num(y)}" for x, y, _ in (self.project(turned(p, swing(since))) for p in line)) for line in OBJECTS[k][2])
+            return "".join("M" + "L".join(f"{num(x)} {num(y)}" for x, y, _ in (self.project(pose(k, p, since)) for p in line)) for line in OBJECTS[k][2])
         start = k * STEP
-        moments = [CHANGE * .7 + (STEP - CHANGE * .7) * i / 9 for i in range(10)]
+        moments = [CHANGE * .9 + (STEP - CHANGE * .9) * i / 9 for i in range(10)]
         pairs = [(start + m, frame(m)) for m in moments]
         pairs = [(0, pairs[0][1]), *pairs] + ([(TOTAL, pairs[-1][1])] if pairs[-1][0] < TOTAL else [])
-        on = [(0, 0), (start + CHANGE * .75, 0), (start + CHANGE + .5, 1), (start + STEP - .35, 1), (start + STEP - .05, 0)]
+        on = [(0, 0), (start + CHANGE * .95, 0), (start + CHANGE + .45, 1), (start + STEP - .35, 1), (start + STEP - .05, 0)]
         on += [(TOTAL, 0)]
         move, base = self.animate("d", pairs), frame(OFFSETS[STILL])
         many = len(OBJECTS[k][2]) > 20
         flow = f'<animate attributeName="stroke-dashoffset" values="{96 if many else 64};0" dur="{2.4 if many else 1.5}s" repeatCount="indefinite"/>' if self.moving else ""
         return (f'<g opacity="{1 if k == 0 and not self.moving else 0}">{self.animate("opacity", on)}'
                 f'<path d="{base}" stroke="{ACCENT}" stroke-width="{.8 if many else 1.4}" opacity="{.45 if many else .7}">{move}</path>'
-                f'<path d="{base}" stroke="{INK}" stroke-width="{1.2 if many else 2}" stroke-linecap="round" stroke-dasharray="{"6 90" if many else "10 54"}" opacity=".9">{move}{flow}</path></g>')
+                f'<path d="{base}" stroke="{INK}" stroke-width="{1.2 if many else 2}" stroke-linecap="round" stroke-dasharray="{"6 90" if many else "10 54"}" opacity=".9">{move}{flow}</path>{self.action(k) if self.moving else ""}</g>')
+
+    # ---------- what each object does while it is shown ----------
+    def track(self, k, shape, begin, end, frames, style, upright=False):
+        """A path whose 3D points are shape(progress), shown from second `begin` to `end` of the field's turn.
+        `upright` keeps it from running round with the CI/CD arrows."""
+        def flat(u):
+            since = begin + (end - begin) * u
+            return "M" + "L".join(f"{num(x)} {num(y)}" for x, y, _ in (self.project(turned(p, swing(since)) if upright else pose(k, p, since)) for p in shape(u)))
+        at = k * STEP
+        pairs = [(at + begin + (end - begin) * i / frames, flat(i / frames)) for i in range(frames + 1)]
+        pairs = [(0, pairs[0][1]), *pairs, (TOTAL, pairs[-1][1])]
+        see = [(0, 0), (at + begin, 0), (at + begin + .08, 1), (at + end - .08, 1), (at + end, 0), (TOTAL, 0)]
+        return f'<path opacity="0" d="{flat(0)}" stroke-linecap="round" stroke-linejoin="round" {style}>{self.animate("d", pairs)}{self.animate("opacity", see)}</path>'
+
+    def runner(self, k, line, begin, end, color, tail=.12, size=3, frames=16):
+        """A light with a tail that runs along a 3D line."""
+        lengths = [0]
+        for a, b in zip(line, line[1:]):
+            lengths.append(lengths[-1] + math.dist(a, b))
+        def spot(u):
+            want = max(0, min(1, u)) * lengths[-1]
+            for i, (a, b) in enumerate(zip(line, line[1:])):
+                if want <= lengths[i + 1] or i == len(line) - 2:
+                    t = (want - lengths[i]) / ((lengths[i + 1] - lengths[i]) or 1)
+                    return tuple(p + (q - p) * t for p, q in zip(a, b))
+        comet = lambda length: lambda u: [spot(u * (1 + tail) - length * j / 5) for j in range(6)]
+        return (self.track(k, comet(tail), begin, end, frames, f'stroke="{color}" stroke-width="{size * .55:.2f}" stroke-opacity=".55"')
+                + self.track(k, comet(tail * .35), begin, end, frames, f'stroke="{color}" stroke-width="{size}"'))
+
+    def flash(self, k, p, second, color, size, slow=.7):
+        """A ring that spreads from a 3D point."""
+        x, y, _ = self.project(pose(k, p, second))
+        at = k * STEP + second
+        size *= self.L["object"][2] / 98
+        return (f'<circle cx="{num(x)}" cy="{num(y)}" r="2" stroke="{color}" stroke-width="1.6" opacity="0">'
+                + self.animate("r", [(0, 2), (at, 2), (at + slow, num(size)), (TOTAL, num(size))])
+                + self.animate("opacity", [(0, 0), (at - .01, 0), (at, 1), (at + slow, 0), (TOTAL, 0)]) + "</circle>")
+
+    def action(self, k):
+        name, lines = FIELDS[k], OBJECTS[k][2]
+        if name == "Cybersecurity":
+            edge = lines[0]
+            def half(y):
+                return max([abs(a[0] + (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) or 1)) for a, b in zip(edge, edge[1:]) if min(a[1], b[1]) <= y <= max(a[1], b[1])] or [0])
+            def scan(u):
+                y = .82 - 1.7 * (1 - abs(2 * u - 1))
+                return [(half(y) * x, y, .3 * (1 - x * x)) for x in (-1, -.6, -.2, .2, .6, 1)]
+            out = self.track(k, scan, 1.6, 4.7, 20, f'stroke="{INK}" stroke-width="1.6"')
+            for (x, y), (fx, fy), t in (((.8, .4), (2.3, 1.05), 1.7), ((-.78, -.1), (-2.4, -.5), 2.6), ((.6, -.52), (2.2, -.75), 3.5)):
+                out += self.runner(k, [(fx, fy, .3), (x, y, 0)], t, t + .6, THREAT, .3, 3, 8) + self.flash(k, (x, y, 0), t + .56, THREAT, 15) + self.flash(k, (x, y, 0), t + .6, INK, 34, .9)
+            return out
+        if name == "Cloud":
+            return "".join(self.runner(k, cable if up else cable[::-1], t, t + .9, INK, .3, 3, 9)
+                           for i, cable in enumerate(lines[1:]) for up, t in ((0, 1.7 + i * .3), (1, 2.7 + i * .3), (0, 3.7 + i * .15)))
+        if name == "DevOps":
+            line = lines[0]
+            again = line + line[1:]
+            return self.runner(k, again, 1.6, 4.8, INK, .1, 4, 36) + self.runner(k, line[36:] + line[1:] + line[1:37], 1.6, 4.8, ACCENT, .1, 4, 36)
+        if name == "CI/CD":  # four stages pass one after another
+            stages = [(.78 * math.cos(a), .78 * math.sin(a), 0) for a in (2.6, 1.2, -.5, -1.9)]
+            out = "".join(self.flash(k, p, 1.7 + i * .7, INK, 26, .8) for i, p in enumerate(stages))
+            out += self.track(k, lambda u: [(lambda a: (.42 * math.cos(a), .42 * math.sin(a), 0))(1.57 - TAU * min(1, u * 1.42) * j / 24) for j in range(25)], 1.7, 4.95, 20, f'stroke="{ACCENT}" stroke-width="2"', True)
+            check = [(-.18, .0, 0), (-.05, -.15, 0), (.2, .17, 0)]
+            def tick(u):
+                u = min(1, u * 3)
+                one, two = min(1, u * 2.5), max(0, (u - .4) / .6)
+                mid = tuple(p + (q - p) * one for p, q in zip(check[0], check[1]))
+                return [check[0], mid, tuple(p + (q - p) * two for p, q in zip(mid, check[2]))]
+            return out + self.track(k, tick, 3.9, 4.95, 9, f'stroke="{INK}" stroke-width="3"', True)
+        if name == "AI":  # the signal crosses the network one layer at a time
+            out, first = "", {}
+            for a, b in lines:
+                first.setdefault(a[0], []).append((a, b))
+            for lap in (0, 1):
+                for i, group in enumerate(first.values()):
+                    t = 1.6 + lap * 1.6 + i * .45
+                    for a, b in random.Random(i + lap * 9).sample(group, 6):
+                        out += self.track(k, lambda u, a=a, b=b: [tuple(p + (q - p) * v for p, q in zip(a, b)) for v in (max(0, u * 1.3 - .3), min(1, u * 1.3))], t, t + .5, 5, f'stroke="{INK}" stroke-width="2"')
+                    for p in {b for _, b in group}:
+                        out += self.flash(k, p, t + .45, ACCENT if i < 2 else INK, 15, .6)
+            return out
+        if name == "Linux":  # output appears line by line
+            out = ""
+            for i, words in enumerate((((-.18, .1), (.16, .62)), ((-.18, .28), (.34, .5), (.56, .9)), ((-.18, .02), (.08, .44)), ((-.18, .4), (.46, .8)))):
+                t = 1.6 + i * .62
+                for j, (a, b) in enumerate(words):
+                    y, begin = .33 - i * .15, t + j * .18
+                    out += self.track(k, lambda u, a=a, b=b, y=y, n=(4.95 - begin): [(a, y, .06), (a + (b - a) * min(1, u * n / .3), y, .06)], begin, 4.95, 16, f'stroke="{INK if j == 0 else ACCENT}" stroke-width="2.4"')
+            return out
+        out = ""  # Networks: traffic on every route
+        for i, line in enumerate(lines):
+            t = 1.6 + (i * .37) % 2.2
+            out += self.runner(k, line if i % 2 else line[::-1], t, t + 1, INK, .35, 2.8, 8) + self.flash(k, (line if i % 2 else line[::-1])[-1], t + .92, ACCENT, 14)
+        return out
 
     def draw(self):
         L, dice = self.L, random.Random(7)
@@ -298,6 +402,10 @@ class Banner:
         if self.moving:
             o.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{r * .4:.0f}" ry="{r * .4:.0f}" stroke="{ACCENT}" opacity="0">' + self.animate("rx", [(0, round(r * .4)), (CHANGE * 1.3, round(r * 2.4)), (STEP, round(r * 2.4))], STEP)
                      + self.animate("ry", [(0, round(r * .4)), (CHANGE * 1.3, round(r * 2.4)), (STEP, round(r * 2.4))], STEP) + self.animate("opacity", [(0, 0), (.25, .5), (CHANGE * 1.3, 0), (STEP, 0)], STEP) + "</ellipse>")
+        if self.moving:
+            rays = "".join(f"M{num(cx + math.cos(a) * r * q)} {num(cy + math.sin(a) * r * q)}L{num(cx + math.cos(a) * r * 4)} {num(cy + math.sin(a) * r * 4)}"
+                           for a, q in ((i / 40 * TAU + dice.uniform(-.06, .06), dice.uniform(1, 1.5)) for i in range(40)))
+            o.append(f'<path d="{rays}" stroke="#cfe2ff" stroke-width="1" stroke-linecap="round" stroke-dasharray="26 900" stroke-dashoffset="26" opacity=".4">{self.animate("stroke-dashoffset", [(0, 26), (.15, 26), (CHANGE * 1.1, -320), (STEP, -320)], STEP)}</path>')
         o.append(self.cloud(PLAIN, ACCENT, *L["dots"]))
         o += [self.lines(k) for k in (range(len(FIELDS)) if self.moving else [0])]
         o.append(self.cloud(WHITE, INK, *L["dots"]))
